@@ -1,0 +1,56 @@
+# Compiler configuration
+CXX      = g++
+AR       = ar
+CXXFLAGS = -std=c++20 -Wall -Wextra -Wpedantic -Iinclude
+LDFLAGS  =
+
+# Directories
+SRC_DIR = src
+SAMPLE_DIR = sample
+BUILD_DIR = build
+LIB_DIR = $(BUILD_DIR)/lib
+OBJ_DIR = $(BUILD_DIR)/obj
+
+# Library
+LIB_NAME = libkessels_gold.a
+LIB = $(LIB_DIR)/$(LIB_NAME)
+
+LIB_SOURCES = \
+    $(SRC_DIR)/grammar.cpp \
+    $(SRC_DIR)/utf16_text.cpp \
+    $(SRC_DIR)/console_trace.cpp \
+    $(SRC_DIR)/tokenizer.cpp \
+    $(SRC_DIR)/lalr_machine.cpp \
+    $(SRC_DIR)/parser.cpp
+
+LIB_OBJECTS = $(patsubst $(SRC_DIR)/%.cpp,$(OBJ_DIR)/%.o,$(LIB_SOURCES))
+
+# Executables
+SAMPLE = $(BUILD_DIR)/gold_sample.exe
+CALC = $(BUILD_DIR)/gold_calc.exe
+
+.PHONY: all clean
+
+all: $(SAMPLE) $(CALC)
+
+# Create static library
+$(LIB): $(LIB_OBJECTS)
+	@if not exist "$(LIB_DIR)" mkdir "$(LIB_DIR)"
+	$(AR) rcs $@ $^
+
+# Compile library sources
+$(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp
+	@if not exist "$(OBJ_DIR)" mkdir "$(OBJ_DIR)"
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+# Build sample executable
+$(SAMPLE): $(SAMPLE_DIR)/main.cpp $(LIB)
+	$(CXX) $(CXXFLAGS) $< -L$(LIB_DIR) -lkessels_gold -o $@ $(LDFLAGS)
+
+# Build calculator executable
+$(CALC): $(SAMPLE_DIR)/calc.cpp $(LIB)
+	$(CXX) $(CXXFLAGS) $< -L$(LIB_DIR) -lkessels_gold -o $@ $(LDFLAGS)
+
+# Clean generated files
+clean:
+	@if exist "$(BUILD_DIR)" rmdir /S /Q "$(BUILD_DIR)"

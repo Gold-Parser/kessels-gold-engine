@@ -1,0 +1,56 @@
+# Kessels GOLD engine – C# port
+
+Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006.
+Targets .NET 8 (C# 12), no NuGet dependencies.
+
+## Build and run the sample
+
+```sh
+dotnet build GoldEngine.sln
+dotnet run --project Sample
+```
+Output must equal `../docs/expected_output.txt`.
+(If NuGet is unreachable, `dotnet restore GoldEngine.sln --source <empty dir>` works: there are no packages to fetch.)
+
+## Usage
+
+```csharp
+using Kessels.Gold.Engine;
+
+var parser = new Parser(grammar);                        // grammar: Grammar tables
+ParseResult r = parser.ParseString("1 + 2");              // from a string
+ParseResult f = parser.ParseFile("in.txt",                // from a file (BOM sniffing, default UTF-8)
+    new ParserOptions(TrimReductions: true, Trace: new ConsoleTrace()));
+if (r.IsAccepted && r.Token is { } root) Console.WriteLine(root.DataText());
+```
+
+## C → C# mapping (namespace `Kessels.Gold.Engine`)
+
+| C | C# |
+|---|---|
+| `SYMBOL*`, `ACTION*`, `PARSE*` | enums `SymbolKind`, `ActionKind`, `ParseStatus` (same numeric values) |
+| `SymbolStruct`…`GrammarStruct`, global `Grammar` | records `Symbol`, `DfaEdge`, `DfaState`, `Rule`, `LalrAction`, `LalrState`, `Grammar` (passed in, no global) |
+| `FindChar()` | `CharSet.Contains` (linear < 11 units, else `Array.BinarySearch`) |
+| `InputBuf/InputSize` | `Utf16Text` (`FromString`, `FromFile`) |
+| `TokenStruct` | `Token` |
+| `RetrieveToken`, `ReadString` | `DfaTokenizer` |
+| `ParseToken` | `LalrMachine` (iterative) |
+| `Parse`, `ParseCleanup` | `Parser`, `ParseResult` |
+| `Debug` + `fprintf` | `IParseTrace`, `ConsoleTrace`, `ParserOptions` |
+| `DeleteTokens` | not needed (GC) |
+
+## Zero-copy
+
+`Utf16Text` holds a `ReadOnlyMemory<char>` (a `string` is wrapped without copying; a file is decoded once).
+`Token.Data` is a `ReadOnlyMemory<char>?` slice of it; `DataText()` materialises a `string`.
+The tokenizer reads through `ReadOnlySpan<char>`.
+
+## Deviations from the C code (see docs/DESIGN.md)
+
+* `ParseResult.LalrState` carries the LALR state of a syntax error (C overwrites `Token->Symbol`).
+* No NUL-terminator check; zero-length input returns `Accept` with a null token.
+* Comment-start tokens live on their own stack instead of the parse stack.
+* Corrupt tables (missing goto, stack underflow) give `SyntaxError`; `MemoryError` is never produced.
+
+## Added for GOLD templates
+* `CharSet.FromUnits(params int[])` – builds a set from the UTF-16 code unit numbers written by the GOLD grammar template (any order).

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Expands the Rust templates for the Calc grammar, builds them against the engine crate and checks the
+# generated interpreter against the output of the original C templates (tools/pgt/expected).
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; root="$(cd "$here/../.." && pwd)"; pgt="$root/tools/pgt"
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/app/src"
+expand() { python3 "$pgt/pgt_expand.py" "$here/$1" "$pgt/calc_grammar.json" "$work/app/src/$2"; }
+expand "Rust - Kessels - Engine grammar.rs.pgt" Calc_grammar.rs && expand "Rust - Kessels - Engine template.rs.pgt" main.rs || { echo "FAIL rust templates (expand)"; exit 1; }
+cat > "$work/app/Cargo.toml" <<TOML
+[package]
+name = "calc"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+gold_engine = { path = "$root/rust" }
+TOML
+(cd "$work/app" && CARGO_TARGET_DIR="$work/target" RUSTFLAGS="-D warnings" cargo build --release --offline -q >"$work/build.log" 2>&1) || { tail -30 "$work/build.log"; echo "FAIL rust templates (build)"; exit 1; }
+if "$pgt/check_cases.sh" -- "$work/target/release/calc"; then echo "PASS rust templates"; else echo "FAIL rust templates"; exit 1; fi

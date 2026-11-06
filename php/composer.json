@@ -1,0 +1,8 @@
+{
+    "name": "kessels/gold-engine",
+    "description": "Port of the Kessels GOLD parser engine (DFA tokenizer + LALR machine) to PHP",
+    "type": "library",
+    "license": "proprietary",
+    "require": { "php": ">=8.2", "ext-mbstring": "*" },
+    "autoload": { "psr-4": { "Kessels\\GoldEngine\\": "src/" } }
+}

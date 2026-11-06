@@ -1,0 +1,126 @@
+// Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006
+#include "kessels/gold/lalr_machine.hpp"
+
+#include "kessels/gold/detail/line_builder.hpp"
+
+namespace kessels::gold {
+
+using detail::trace_line;
+
+const LalrAction* LalrMachine::find_action(int state, int symbol) const noexcept {
+    for (const LalrAction& action : grammar_.lalr_states[static_cast<std::size_t>(state)].actions) {
+        if (action.entry == symbol) return &action;
+    }
+    return nullptr;
+}
+
+FeedResult LalrMachine::feed(std::unique_ptr<Token>& input) {
+    const auto name_of = [this](int symbol) -> std::u16string_view {
+        return grammar_.symbols[static_cast<std::size_t>(symbol)].name;
+    };
+    (void)name_of;
+    for (;;) {
+        const LalrAction* action = find_action(state_, input->symbol);
+        if (action == nullptr) {
+            trace_line(trace_, u"LALR Syntax error: symbol ", input->symbol,
+                       u" not found in LALR table ", state_, u".");
+            return FeedResult::SyntaxError;
+        }
+        switch (action->kind) {
+            case ActionKind::Accept:
+                trace_line(trace_, u"LALR Accept: Target=", action->target);
+                return FeedResult::Accept;
+            case ActionKind::Shift:
+            case ActionKind::Goto: {
+                const bool is_shift = action->kind == ActionKind::Shift;
+                const int previous = state_;
+                state_ = action->target;
+                trace_line(trace_, is_shift ? u"LALR Shift: Lalr=" : u"LALR Goto: Lalr=", state_);
+                stack_.push_back({std::move(input), previous});
+                return is_shift ? FeedResult::Shift : FeedResult::Goto;
+            }
+            case ActionKind::Reduce:
+                if (!reduce(action->target, *input)) return FeedResult::SyntaxError;
+                break;
+        }
+    }
+}
+
+bool LalrMachine::reduce(int rule_index, const Token& input) {
+    const Rule& rule = grammar_.rules[static_cast<std::size_t>(rule_index)];
+    const auto symbol_name = [this](int symbol) -> std::u16string_view {
+        return grammar_.symbols[static_cast<std::size_t>(symbol)].name;
+    };
+    trace_line(trace_, u"LALR Reduce: Lalr=", state_, u" TargetRule=", symbol_name(rule.head), u"[",
+               rule.head, u"] ==> ", rule.description);
+
+    const std::size_t count = rule.symbols.size();
+    if (trim_reductions_ && count == 1 &&
+        grammar_.symbols[static_cast<std::size_t>(rule.symbols[0])].kind == SymbolKind::NonTerminal) {
+        trace_line(trace_, u"LALR TrimReduction.");
+        if (stack_.empty()) return false;
+        StackEntry top = std::move(stack_.back());
+        stack_.pop_back();
+        state_ = top.state_before_shift;
+        top.token->symbol = rule.head;  // keeps its ReductionRule and children
+        return step_non_terminal(std::move(top.token));
+    }
+
+    if (stack_.size() < count) return false;
+    auto reduction = std::make_unique<Token>();
+    reduction->reduction_rule = rule_index;
+    reduction->symbol = rule.head;
+    reduction->line = input.line;
+    reduction->column = input.column;
+    reduction->children.resize(count);
+
+    for (std::size_t i = count; i > 0; --i) {
+        StackEntry entry = std::move(stack_.back());
+        stack_.pop_back();
+        const Token& popped = *entry.token;
+        const int rule_symbol = rule.symbols[i - 1];
+        if (trace_ != nullptr) {
+            if (popped.data) {
+                trace_line(trace_, u"  + Symbol=", symbol_name(popped.symbol), u"[", popped.symbol,
+                           u"] RuleSymbol=", symbol_name(rule_symbol), u"[", rule_symbol, u"] Value='",
+                           *popped.data, u"' Lalr=", entry.state_before_shift);
+            } else {
+                trace_line(trace_, u"  + Symbol=", symbol_name(popped.symbol), u"[", popped.symbol,
+                           u"] RuleSymbol=", symbol_name(rule_symbol), u"[", rule_symbol, u"] Lalr=",
+                           entry.state_before_shift);
+            }
+        }
+        state_ = entry.state_before_shift;
+        reduction->line = popped.line;
+        reduction->column = popped.column;
+        reduction->children[i - 1] = std::move(entry.token);
+    }
+
+    trace_line(trace_, u"Calling Lalr 1: Lalr=", state_, u" Symbol=", symbol_name(rule.head), u"[",
+               rule.head, u"]");
+    if (!step_non_terminal(std::move(reduction))) return false;
+    trace_line(trace_, u"Calling Lalr 2: Lalr=", state_, u" Symbol=", symbol_name(input.symbol), u"[",
+               input.symbol, u"]");
+    return true;
+}
+
+bool LalrMachine::step_non_terminal(std::unique_ptr<Token> token) {
+    const LalrAction* action = find_action(state_, token->symbol);
+    if (action == nullptr || (action->kind != ActionKind::Goto && action->kind != ActionKind::Shift)) {
+        return false;  // corrupt tables
+    }
+    const int previous = state_;
+    state_ = action->target;
+    trace_line(trace_, action->kind == ActionKind::Goto ? u"LALR Goto: Lalr=" : u"LALR Shift: Lalr=", state_);
+    stack_.push_back({std::move(token), previous});
+    return true;
+}
+
+std::unique_ptr<Token> LalrMachine::release_top() noexcept {
+    if (stack_.empty()) return nullptr;
+    std::unique_ptr<Token> token = std::move(stack_.back().token);
+    stack_.pop_back();
+    return token;
+}
+
+}  // namespace kessels::gold

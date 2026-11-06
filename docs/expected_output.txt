@@ -1,0 +1,117 @@
+== A: string, trim=off ==
+status: Accept
+Program [rule 0: <Program> ::= <Expr>] @1:1
+  Expr [rule 1: <Expr> ::= <Expr> + Number] @1:1
+    Expr [rule 1: <Expr> ::= <Expr> + Number] @1:1
+      Expr [rule 2: <Expr> ::= Number] @1:1
+        Number '1' @1:1
+      + '+' @1:3
+      Number '2' @1:5
+    + '+' @1:19
+    Number '3' @1:21
+
+== B: string, trim=on ==
+status: Accept
+Program [rule 1: <Expr> ::= <Expr> + Number] @1:1
+  Expr [rule 1: <Expr> ::= <Expr> + Number] @1:1
+    Expr [rule 2: <Expr> ::= Number] @1:1
+      Number '1' @1:1
+    + '+' @1:3
+    Number '2' @1:5
+  + '+' @1:19
+  Number '3' @1:21
+
+== C: file with CRLF, trim=on ==
+status: Accept
+Program [rule 1: <Expr> ::= <Expr> + Number] @1:1
+  Expr [rule 2: <Expr> ::= Number] @1:1
+    Number '40' @1:1
+  + '+' @1:4
+  Number '2' @2:3
+
+== D: syntax error ==
+status: SyntaxError
+lalr state: 4
+token: '+' @1:5
+
+== E: lexical error ==
+status: LexicalError
+token: '$' @1:3
+
+== F: unterminated comment ==
+status: CommentError
+token: '/*' @1:5
+
+== G: empty input ==
+status: Accept
+(no tokens)
+
+== H: unicode whitespace ==
+status: Accept
+Program [rule 0: <Program> ::= <Expr>] @1:1
+  Expr [rule 1: <Expr> ::= <Expr> + Number] @1:1
+    Expr [rule 2: <Expr> ::= Number] @1:1
+      Number '1' @1:1
+    + '+' @1:3
+    Number '2' @1:5
+
+== I: trace, trim=on ==
+Token Read: Lalr=0 Symbol=Number[6] Value='1'
+LALR Shift: Lalr=1
+Token Read: Lalr=1 Symbol=+[7] Value='+'
+LALR Reduce: Lalr=1 TargetRule=Expr[8] ==> <Expr> ::= Number
+  + Symbol=Number[6] RuleSymbol=Number[6] Value='1' Lalr=0
+Calling Lalr 1: Lalr=0 Symbol=Expr[8]
+LALR Goto: Lalr=2
+Calling Lalr 2: Lalr=2 Symbol=+[7]
+LALR Shift: Lalr=4
+Token Read: Lalr=4 Symbol=Number[6] Value='2'
+LALR Shift: Lalr=5
+Token Read: Lalr=5 Symbol=EOF[0] Value='(null)'
+LALR Reduce: Lalr=5 TargetRule=Expr[8] ==> <Expr> ::= <Expr> + Number
+  + Symbol=Number[6] RuleSymbol=Number[6] Value='2' Lalr=4
+  + Symbol=+[7] RuleSymbol=+[7] Value='+' Lalr=2
+  + Symbol=Expr[8] RuleSymbol=Expr[8] Lalr=0
+Calling Lalr 1: Lalr=0 Symbol=Expr[8]
+LALR Goto: Lalr=2
+Calling Lalr 2: Lalr=2 Symbol=EOF[0]
+LALR Reduce: Lalr=2 TargetRule=Program[9] ==> <Program> ::= <Expr>
+LALR TrimReduction.
+LALR Goto: Lalr=3
+LALR Accept: Target=0
+status: Accept
+Program [rule 1: <Expr> ::= <Expr> + Number] @1:1
+  Expr [rule 2: <Expr> ::= Number] @1:1
+    Number '1' @1:1
+  + '+' @1:3
+  Number '2' @1:5
+
+== J: syntax error at first token ==
+status: SyntaxError
+lalr state: 0
+token: '+' @1:1
+
+== K: nested comments ==
+status: Accept
+Program [rule 1: <Expr> ::= <Expr> + Number] @1:1
+  Expr [rule 2: <Expr> ::= Number] @1:1
+    Number '1' @1:1
+  + '+' @1:21
+  Number '2' @1:23
+
+== L: line comment at EOF ==
+status: Accept
+Program [rule 1: <Expr> ::= <Expr> + Number] @1:1
+  Expr [rule 2: <Expr> ::= Number] @1:1
+    Number '1' @1:1
+  + '+' @1:3
+  Number '2' @1:5
+
+== M: lone CR and CRLF line breaks ==
+status: Accept
+Program [rule 1: <Expr> ::= <Expr> + Number] @1:1
+  Expr [rule 2: <Expr> ::= Number] @1:1
+    Number '1' @1:1
+  + '+' @2:1
+  Number '2' @3:1
+

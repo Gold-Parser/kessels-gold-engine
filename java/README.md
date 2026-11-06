@@ -1,0 +1,53 @@
+# Kessels GOLD engine – Java port
+
+Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006.
+Requires JDK 17+ (records, switch expressions). No dependencies.
+
+## Build and run the sample
+
+```sh
+mkdir -p /tmp/gold-java
+javac -d /tmp/gold-java $(find src -name '*.java')
+java -cp /tmp/gold-java com.kessels.gold.sample.Main
+```
+Output must equal `../docs/expected_output.txt`. (With Maven: `mvn compile exec:java`.)
+
+## Usage
+
+```java
+Parser parser = new Parser(grammar);                       // grammar: Grammar tables
+ParseResult r = parser.parseString("1 + 2");                // from a string
+ParseResult f = parser.parseFile(Path.of("in.txt"),         // from a file (BOM sniffing, default UTF-8)
+        ParserOptions.defaults().withTrimReductions(true).withTrace(new ConsoleTrace()));
+if (r.isAccepted() && r.token() != null) System.out.println(r.token().dataText());
+```
+
+## C → Java mapping
+
+| C | Java (`com.kessels.gold.engine`) |
+|---|---|
+| `SYMBOL*`, `ACTION*`, `PARSE*` | enums `SymbolKind`, `ActionKind`, `ParseStatus` (same numeric `value()`) |
+| `SymbolStruct`…`GrammarStruct`, global `Grammar` | records `Symbol`, `DfaEdge`, `DfaState`, `Rule`, `LalrAction`, `LalrState`, `Grammar` (passed in, no global) |
+| `FindChar()` | `CharSet.contains` (linear < 11 units, else `Arrays.binarySearch`) |
+| `InputBuf/InputSize` | `Utf16Text` (`fromString`, `fromFile`) |
+| `TokenStruct` | `Token` |
+| `RetrieveToken`, `ReadString` | `DfaTokenizer` |
+| `ParseToken` | `LalrMachine` (iterative) |
+| `Parse`, `ParseCleanup` | `Parser`, `ParseResult` |
+| `Debug` + `fprintf` | `ParseTrace` (functional interface), `ConsoleTrace`, `ParserOptions` |
+| `DeleteTokens` | not needed (GC) |
+
+## Zero-copy
+
+`Utf16Text` wraps a read-only `CharBuffer` (a `String` is wrapped, a file is decoded straight into a `CharBuffer`).
+`Token.data()` is a `CharBuffer.subSequence` view of that buffer – no characters are copied; call `dataText()` to get a `String`.
+
+## Deviations from the C code (see docs/DESIGN.md)
+
+* `ParseResult.lalrState()` carries the LALR state of a syntax error (C overwrites `Token->Symbol`).
+* No NUL-terminator check; zero-length input returns `ACCEPT` with a null token.
+* Comment-start tokens live on their own stack instead of the parse stack.
+* Corrupt tables (missing goto, stack underflow) give `SYNTAX_ERROR`; `MEMORY_ERROR` is never produced.
+
+## Added for GOLD templates
+* `CharSet.ofUnits(int...)`, and `SymbolKind.of(int)`, `ActionKind.of(int)`, `ParseStatus.of(int)` – conversions from the numeric values written by the grammar template.

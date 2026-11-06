@@ -1,0 +1,36 @@
+//! Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006.
+//!
+//! A table driven GOLD parser engine: a DFA tokenizer plus an LALR(1) state
+//! machine. All text is handled as UTF-16 code units. Tokens borrow their data
+//! from the [`Utf16Text`] they were parsed from (zero-copy).
+//!
+//! ```
+//! # use gold_engine::*;
+//! # fn demo(grammar: &Grammar) {
+//! let text = Utf16Text::from_str("1 + 2");
+//! let result = Parser::new(grammar).parse(&text, ParseOptions::default());
+//! assert!(result.is_accepted());
+//! # }
+//! ```
+
+mod charset;
+mod enums;
+mod grammar;
+mod lalr;
+mod parser;
+mod text;
+mod token;
+mod tokenizer;
+mod trace;
+
+pub use charset::CharSet;
+pub use enums::{ActionKind, ParseStatus, SymbolKind};
+pub use grammar::{
+    DfaEdge, DfaState, Grammar, LalrAction, LalrState, Rule, Symbol, EOF_SYMBOL, ERROR_SYMBOL,
+};
+pub use lalr::{Fed, LalrMachine};
+pub use parser::{ParseOptions, ParseResult, Parser};
+pub use text::Utf16Text;
+pub use token::Token;
+pub use tokenizer::DfaTokenizer;
+pub use trace::{ConsoleTrace, ParseTrace, Tracer};

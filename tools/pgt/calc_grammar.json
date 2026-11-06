@@ -1,0 +1,844 @@
+{
+ "parameters": {
+  "Name": "Calc",
+  "Author": "GOLD Parser Builder and Nick Sabalausky",
+  "Version": "0.01",
+  "About": "Basic Calculator Grammar",
+  "CaseSensitive": "False",
+  "StartSymbol": 10
+ },
+ "symbols": [
+  {
+   "kind": 3,
+   "name": "EOF"
+  },
+  {
+   "kind": 7,
+   "name": "Error"
+  },
+  {
+   "kind": 2,
+   "name": "Whitespace"
+  },
+  {
+   "kind": 1,
+   "name": "Number"
+  },
+  {
+   "kind": 1,
+   "name": "+"
+  },
+  {
+   "kind": 1,
+   "name": "-"
+  },
+  {
+   "kind": 1,
+   "name": "*"
+  },
+  {
+   "kind": 1,
+   "name": "/"
+  },
+  {
+   "kind": 1,
+   "name": "("
+  },
+  {
+   "kind": 1,
+   "name": ")"
+  },
+  {
+   "kind": 0,
+   "name": "Add Exp"
+  },
+  {
+   "kind": 0,
+   "name": "Mult Exp"
+  },
+  {
+   "kind": 0,
+   "name": "Negate Exp"
+  },
+  {
+   "kind": 0,
+   "name": "Value"
+  }
+ ],
+ "dfa": {
+  "initial": 0,
+  "states": [
+   {
+    "accept": -1,
+    "edges": [
+     {
+      "target": 1,
+      "charset": 0
+     },
+     {
+      "target": 2,
+      "charset": 1
+     },
+     {
+      "target": 3,
+      "charset": 2
+     },
+     {
+      "target": 4,
+      "charset": 3
+     },
+     {
+      "target": 5,
+      "charset": 4
+     },
+     {
+      "target": 6,
+      "charset": 5
+     },
+     {
+      "target": 7,
+      "charset": 6
+     },
+     {
+      "target": 8,
+      "charset": 7
+     }
+    ]
+   },
+   {
+    "accept": 3,
+    "edges": [
+     {
+      "target": 1,
+      "charset": 0
+     }
+    ]
+   },
+   {
+    "accept": 2,
+    "edges": [
+     {
+      "target": 2,
+      "charset": 1
+     }
+    ]
+   },
+   {
+    "accept": 4,
+    "edges": []
+   },
+   {
+    "accept": 5,
+    "edges": []
+   },
+   {
+    "accept": 6,
+    "edges": []
+   },
+   {
+    "accept": 7,
+    "edges": []
+   },
+   {
+    "accept": 8,
+    "edges": []
+   },
+   {
+    "accept": 9,
+    "edges": []
+   }
+  ]
+ },
+ "rules": [
+  {
+   "head": 10,
+   "symbols": [
+    10,
+    4,
+    11
+   ],
+   "description": "<Add Exp> ::= <Add Exp> + <Mult Exp>"
+  },
+  {
+   "head": 10,
+   "symbols": [
+    10,
+    5,
+    11
+   ],
+   "description": "<Add Exp> ::= <Add Exp> - <Mult Exp>"
+  },
+  {
+   "head": 10,
+   "symbols": [
+    11
+   ],
+   "description": "<Add Exp> ::= <Mult Exp>"
+  },
+  {
+   "head": 11,
+   "symbols": [
+    11,
+    6,
+    12
+   ],
+   "description": "<Mult Exp> ::= <Mult Exp> * <Negate Exp>"
+  },
+  {
+   "head": 11,
+   "symbols": [
+    11,
+    7,
+    12
+   ],
+   "description": "<Mult Exp> ::= <Mult Exp> / <Negate Exp>"
+  },
+  {
+   "head": 11,
+   "symbols": [
+    12
+   ],
+   "description": "<Mult Exp> ::= <Negate Exp>"
+  },
+  {
+   "head": 12,
+   "symbols": [
+    5,
+    13
+   ],
+   "description": "<Negate Exp> ::= - <Value>"
+  },
+  {
+   "head": 12,
+   "symbols": [
+    13
+   ],
+   "description": "<Negate Exp> ::= <Value>"
+  },
+  {
+   "head": 13,
+   "symbols": [
+    3
+   ],
+   "description": "<Value> ::= Number"
+  },
+  {
+   "head": 13,
+   "symbols": [
+    8,
+    10,
+    9
+   ],
+   "description": "<Value> ::= ( <Add Exp> )"
+  }
+ ],
+ "lalr": {
+  "initial": 0,
+  "states": [
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 8,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 10,
+     "action": 3,
+     "value": 4
+    },
+    {
+     "symbol": 11,
+     "action": 3,
+     "value": 5
+    },
+    {
+     "symbol": 12,
+     "action": 3,
+     "value": 6
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 7
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 8,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 8,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 10,
+     "action": 3,
+     "value": 9
+    },
+    {
+     "symbol": 11,
+     "action": 3,
+     "value": 5
+    },
+    {
+     "symbol": 12,
+     "action": 3,
+     "value": 6
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 7
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 4,
+     "value": 0
+    },
+    {
+     "symbol": 4,
+     "action": 1,
+     "value": 10
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 11
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 2
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 2
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 2
+    },
+    {
+     "symbol": 6,
+     "action": 1,
+     "value": 12
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 13
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 2
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 5
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 5
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 5
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 5
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 5
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 5
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 7
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 7
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 7
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 7
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 7
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 7
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 6
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 6
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 6
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 6
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 6
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 6
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 1,
+     "value": 10
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 11
+    },
+    {
+     "symbol": 9,
+     "action": 1,
+     "value": 14
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 8,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 11,
+     "action": 3,
+     "value": 15
+    },
+    {
+     "symbol": 12,
+     "action": 3,
+     "value": 6
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 7
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 8,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 11,
+     "action": 3,
+     "value": 16
+    },
+    {
+     "symbol": 12,
+     "action": 3,
+     "value": 6
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 7
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 8,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 12,
+     "action": 3,
+     "value": 17
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 7
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 8,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 12,
+     "action": 3,
+     "value": 18
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 7
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 9
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 0
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 0
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 0
+    },
+    {
+     "symbol": 6,
+     "action": 1,
+     "value": 12
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 13
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 0
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 1
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 1
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 1
+    },
+    {
+     "symbol": 6,
+     "action": 1,
+     "value": 12
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 13
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 1
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 3
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 4
+    }
+   ]
+  ]
+ },
+ "charsets": [
+  [
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57
+  ],
+  [
+   9,
+   10,
+   11,
+   12,
+   13,
+   32,
+   160
+  ],
+  [
+   43
+  ],
+  [
+   45
+  ],
+  [
+   42
+  ],
+  [
+   47
+  ],
+  [
+   40
+  ],
+  [
+   41
+  ]
+ ]
+}

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Expands the TypeScript templates for the Calc grammar, compiles them (strict) together with the
+# engine and checks the generated interpreter against the output of the original C templates.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; root="$(cd "$here/../.." && pwd)"; pgt="$root/tools/pgt"
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+expand() { python3 "$pgt/pgt_expand.py" "$here/$1" "$pgt/calc_grammar.json" "$work/$2"; }
+expand "TypeScript - Kessels - Engine grammar.ts.pgt" CalcGrammar.ts && expand "TypeScript - Kessels - Engine template.ts.pgt" Calc.ts || { echo "FAIL typescript templates (expand)"; exit 1; }
+mkdir -p "$work/engine" && cp -r "$root/typescript/src" "$work/engine/src"
+cat > "$work/tsconfig.json" <<'JSON'
+{ "compilerOptions": { "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "outDir": "out",
+    "strict": true, "noUnusedLocals": true, "noUnusedParameters": true, "skipLibCheck": true, "types": ["node"],
+    "paths": { "kessels-gold-engine": ["./engine/src/index.ts"] } },
+  "files": ["Calc.ts", "CalcGrammar.ts"] }
+JSON
+echo '{"type":"module","private":true}' > "$work/package.json"
+(cd "$work" && npm install --no-audit --no-fund --silent typescript @types/node >/dev/null 2>&1; npx --no-install tsc) || { echo "FAIL typescript templates (tsc)"; exit 1; }
+# runtime resolution of the bare specifier: out/node_modules/kessels-gold-engine -> compiled engine
+mkdir -p "$work/out/node_modules" && echo '{"type":"module","main":"src/index.js"}' > "$work/out/engine/package.json" \
+  && ln -s "$work/out/engine" "$work/out/node_modules/kessels-gold-engine"
+if "$pgt/check_cases.sh" -- node "$work/out/Calc.js"; then echo "PASS typescript templates"; else echo "FAIL typescript templates"; exit 1; fi

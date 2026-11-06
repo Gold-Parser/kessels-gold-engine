@@ -1,0 +1,15 @@
+[package]
+name = "gold_engine"
+version = "1.8.0"
+edition = "2021"
+description = "Port of the Kessels engine for GOLD (DFA tokenizer + LALR parser), UTF-16 based, zero-copy tokens"
+license = "MIT"
+autoexamples = false
+
+[lib]
+name = "gold_engine"
+path = "src/lib.rs"
+
+[[example]]
+name = "sample"
+path = "examples/sample.rs"

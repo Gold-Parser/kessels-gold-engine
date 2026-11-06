@@ -1,0 +1,10 @@
+{
+  "name": "kessels-gold-engine",
+  "version": "1.8.0",
+  "description": "Port of the Kessels GOLD parser engine (DFA tokenizer + LALR machine) to JavaScript",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": "./src/index.js",
+  "scripts": { "sample": "node sample/sample.js" },
+  "license": "UNLICENSED"
+}
