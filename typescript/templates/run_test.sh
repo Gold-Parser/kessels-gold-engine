@@ -17,4 +17,4 @@ echo '{"type":"module","private":true}' > "$work/package.json"
 # runtime resolution of the bare specifier: out/node_modules/kessels-gold-engine -> compiled engine
 mkdir -p "$work/out/node_modules" && echo '{"type":"module","main":"src/index.js"}' > "$work/out/engine/package.json" \
   && ln -s "$work/out/engine" "$work/out/node_modules/kessels-gold-engine"
-if "$pgt/check_cases.sh" -- node "$work/out/Calc.js"; then echo "PASS typescript templates"; else echo "FAIL typescript templates"; exit 1; fi
+"$pgt/check_cases.sh" -- node "$work/out/Calc.js" && "$root/tools/diag/check.sh" -- node "$work/out/Calc.js" && echo "PASS typescript templates" || { echo "FAIL typescript templates"; exit 1; }

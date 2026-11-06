@@ -16,4 +16,4 @@ replace github.com/kessels/goldengine => $root/go
 MOD
 export GOFLAGS=-mod=mod GOPROXY=off GOCACHE="$work/cache" GOPATH="$work/gopath"
 (cd "$work/app" && go vet ./... && go build -o "$work/calc" . ) >"$work/build.log" 2>&1 || { tail -30 "$work/build.log"; echo "FAIL go templates (build)"; exit 1; }
-if "$pgt/check_cases.sh" -- "$work/calc"; then echo "PASS go templates"; else echo "FAIL go templates"; exit 1; fi
+"$pgt/check_cases.sh" -- "$work/calc" && "$root/tools/diag/check.sh" -- "$work/calc" && echo "PASS go templates" || { echo "FAIL go templates"; exit 1; }

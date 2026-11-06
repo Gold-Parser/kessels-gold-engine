@@ -24,6 +24,9 @@ ships with (`reference-c/templates/C - Kessels - Engine grammar.h.pgt` and `... 
 
 (Exact names are given in the `##NOTES` of each template; `<Name>` is the grammar's *Name* parameter.)
 
+The interpreter skeletons also accept `--pretty` (`<program> --pretty file`) to print the engine's compiler-style diagnostics
+(`docs/DIAGNOSTICS.md`) instead of the one-line C-template messages.
+
 ## Installing
 Copy the `.pgt` files into GOLD Parser Builder's `Templates` folder (or load them via *Window > Create Skeleton Program*),
 then generate the two outputs for your grammar.
@@ -40,7 +43,7 @@ subset of the template language the templates use (see its docstring). It was va
 templates and the unmodified C engine; its output on the Calc grammar (`tools/pgt/calc_grammar.json`) was recorded into
 `tools/pgt/expected/` for seven inputs (`tools/pgt/cases/`: valid, nested, empty, lexical error, two syntax errors,
 missing file). Each `<lang>/templates/run_test.sh` expands that language's templates, builds them against the engine
-(warnings as errors where the toolchain allows) and requires identical output and exit codes. `./verify.sh` runs all of them.
+(warnings as errors where the toolchain allows) and requires identical output and exit codes; it then runs the `--pretty` cases of `tools/diag/` the same way. `./verify.sh` runs all of them.
 
 Consequently: a construct the real GOLD handles differently from `pgt_expand.py` would not be caught. Known shared
 limitation (also in the C template): symbol names/descriptions containing `"` or `\` are not escaped. Java: a single

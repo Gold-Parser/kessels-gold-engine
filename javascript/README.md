@@ -39,3 +39,6 @@ if (result.isAccepted) console.log(result.token.children.length);
 - `DeleteTokens` is unnecessary (garbage collection); `MemoryError` is never produced.
 - `ParseResult.lalrState` carries the LALR state on syntax errors (C overwrote `Token->Symbol`).
 - Corrupt tables yield `SyntaxError` instead of undefined behaviour; no NUL-terminator check.
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `formatError(grammar, result, text, sourceName)` and `expectedSymbols(grammar, lalrState)` (`src/diagnostics.js`). Format and rules: `docs/DIAGNOSTICS.md`.

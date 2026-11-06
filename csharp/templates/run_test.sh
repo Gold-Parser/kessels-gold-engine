@@ -15,4 +15,4 @@ XML
 # NuGet is unreachable offline: restore from an empty local source (nothing needs downloading).
 (cd "$work/app" && dotnet build -c Release -o "$work/bin" -v q -p:RestoreSources="$work/empty" >"$work/build.log" 2>&1) || { cat "$work/build.log" | tail -20; echo "FAIL csharp templates (build)"; exit 1; }
 rm -rf "$root"/csharp/GoldEngine/obj "$root"/csharp/GoldEngine/bin
-if "$pgt/check_cases.sh" -- dotnet "$work/bin/Calc.dll"; then echo "PASS csharp templates"; else echo "FAIL csharp templates"; exit 1; fi
+"$pgt/check_cases.sh" -- dotnet "$work/bin/Calc.dll" && "$root/tools/diag/check.sh" -- dotnet "$work/bin/Calc.dll" && echo "PASS csharp templates" || { echo "FAIL csharp templates"; exit 1; }

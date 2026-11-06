@@ -21,6 +21,10 @@ Common design (details in `docs/DESIGN.md`): UTF-16 code units everywhere; immut
 `Utf16Text` (from string / file, BOM sniffing, zero-copy slices) → `DfaTokenizer` → `LalrMachine` → `Parser` → `ParseResult`;
 optional `ParseTrace` sink replacing the `Debug` flag; same numeric enum values as the C `#define`s.
 
+## Error diagnostics
+Every engine can render a failed parse as a compiler-style message (expected tokens, the source line, a caret under the
+offending token); output is identical in all languages. See `docs/DIAGNOSTICS.md`.
+
 ## GOLD templates
 Each language folder has `templates/` with a grammar-table generator and an interpreter skeleton for GOLD Parser Builder
 (`*.pgt`), the counterparts of the C templates. See `docs/TEMPLATES.md` (installation, naming, engine additions, limits).

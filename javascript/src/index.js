@@ -15,3 +15,4 @@ export { ParseTrace, ConsoleTrace } from './ParseTrace.js';
 export { DfaTokenizer } from './DfaTokenizer.js';
 export { LalrMachine } from './LalrMachine.js';
 export { Parser } from './Parser.js';
+export { expectedSymbols, formatError } from './diagnostics.js';

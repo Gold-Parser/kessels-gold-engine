@@ -8,4 +8,4 @@ expand() { python3 "$pgt/pgt_expand.py" "$here/$1" "$pgt/calc_grammar.json" "$wo
 expand "C++ - Kessels - Engine grammar.hpp.pgt" Calc_grammar.hpp && expand "C++ - Kessels - Engine template.cpp.pgt" Calc.cpp || { echo "FAIL cpp templates (expand)"; exit 1; }
 cxx="${CXX:-g++}"
 "$cxx" -std=c++20 -O1 -Wall -Wextra -Wpedantic -Werror -I"$root/cpp/include" -I"$work" "$work/Calc.cpp" "$root"/cpp/src/*.cpp -o "$work/calc" >"$work/build.log" 2>&1 || { head -30 "$work/build.log"; echo "FAIL cpp templates (build)"; exit 1; }
-if "$pgt/check_cases.sh" -- "$work/calc"; then echo "PASS cpp templates"; else echo "FAIL cpp templates"; exit 1; fi
+"$pgt/check_cases.sh" -- "$work/calc" && "$root/tools/diag/check.sh" -- "$work/calc" && echo "PASS cpp templates" || { echo "FAIL cpp templates"; exit 1; }

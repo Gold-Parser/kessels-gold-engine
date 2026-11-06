@@ -5,4 +5,5 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; root="$(cd "$here/../.." &
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 expand() { python3 "$pgt/pgt_expand.py" "$here/$1" "$pgt/calc_grammar.json" "$work/$2"; }
 expand "Python - Kessels - Engine grammar.py.pgt" Calc_grammar.py && expand "Python - Kessels - Engine template.py.pgt" Calc.py || { echo "FAIL python templates (expand)"; exit 1; }
-if PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/python" "$pgt/check_cases.sh" -- python3 "$work/Calc.py"; then echo "PASS python templates"; else echo "FAIL python templates"; exit 1; fi
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/python"
+"$pgt/check_cases.sh" -- python3 "$work/Calc.py" && "$root/tools/diag/check.sh" -- python3 "$work/Calc.py" && echo "PASS python templates" || { echo "FAIL python templates"; exit 1; }

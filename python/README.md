@@ -36,3 +36,6 @@ if result.is_accepted and result.token: print(result.token.children[0].data_text
 ## Notes
 * **UTF-16 / zero-copy:** text is encoded once to native-endian UTF-16 and viewed with `memoryview(...).cast('H')`; `Token.data` is a sub-view of that buffer (no copy). `data_text` decodes on demand. `ParseResult.text` keeps the buffer alive.
 * Deviations from the C code (per the contract): no NUL-terminator check; syntax-error LALR state is in `ParseResult.lalr_state` (not overwritten into `Token.symbol`); comment starts live on their own stack; corrupt tables yield `SYNTAX_ERROR`; `MEMORY_ERROR` is never produced.
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `gold_engine.format_error(grammar, result, text, source_name)` and `expected_symbols(grammar, lalr_state)` (module `gold_engine/diagnostics.py`; unit tests: `python3 -m unittest tests.test_diagnostics` in `python/`). Format and rules: `docs/DIAGNOSTICS.md`.

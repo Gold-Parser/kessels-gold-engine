@@ -37,3 +37,6 @@ if ($result->isAccepted()) { echo $result->token->dataText(); }
 - `DeleteTokens` is unnecessary (garbage collection); `MemoryError` is never produced.
 - `ParseResult::$lalrState` carries the LALR state on syntax errors (C overwrote `Token->Symbol`).
 - Corrupt tables yield `SyntaxError`; no NUL-terminator check. Charsets built from strings cover the BMP only.
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `Diagnostics::formatError($grammar, $result, $text, $sourceName)` and `::expectedSymbols()` (`src/Diagnostics.php`). Format and rules: `docs/DIAGNOSTICS.md`.

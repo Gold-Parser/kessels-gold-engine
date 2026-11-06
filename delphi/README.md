@@ -75,3 +75,6 @@ state is returned in `TParseResult.LalrState` instead of overwriting `Token.Symb
 
 ## Added for GOLD templates
 * `CharSetOf` now sorts its result (shell sort): GOLD lists characters in any order, `CharSetContains` needs them sorted.
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `FormatError(Grammar, Result, Text, SourceName)` and `ExpectedSymbols(Grammar, LalrState)` (unit `Gold.Engine.Diagnostics`). Format and rules: `docs/DIAGNOSTICS.md`.

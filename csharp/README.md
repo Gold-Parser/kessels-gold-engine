@@ -54,3 +54,6 @@ The tokenizer reads through `ReadOnlySpan<char>`.
 
 ## Added for GOLD templates
 * `CharSet.FromUnits(params int[])` – builds a set from the UTF-16 code unit numbers written by the GOLD grammar template (any order).
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `Diagnostics.FormatError(grammar, result, text, sourceName)` and `ExpectedSymbols(grammar, lalrState)` (`GoldEngine/Diagnostics.cs`). Format and rules: `docs/DIAGNOSTICS.md`.

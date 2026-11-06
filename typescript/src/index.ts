@@ -13,3 +13,4 @@ export { DfaTokenizer } from './DfaTokenizer.js';
 export { LalrMachine } from './LalrMachine.js';
 export { Parser } from './Parser.js';
 export type { ParserOptions } from './Parser.js';
+export { expectedSymbols, formatError } from './diagnostics.js';

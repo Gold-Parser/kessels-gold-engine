@@ -32,3 +32,6 @@ See `docs/DESIGN.md` section 3-5: no NUL-terminator check, separate comment stac
 ## Added for GOLD templates
 * `SymbolKind::from_code(u8)` / `ActionKind::from_code(u8)` – `const` conversions from the numeric values written by the grammar template.
 * (`CharSet::from_units` already existed; it sorts and de-duplicates.)
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `gold_engine::format_error(&grammar, &result, &text, source_name)` and `expected_symbols(&grammar, lalr_state)` (`src/diagnostics.rs`). Format and rules: `docs/DIAGNOSTICS.md`.

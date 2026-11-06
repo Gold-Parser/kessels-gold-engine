@@ -42,3 +42,6 @@ Strings are UTF-16 natively. `Utf16Text` keeps a `Uint16Array`; `slice()` return
 
 ## Deviations from the C code
 See the top-level README (length-delimited input, separate comment stack, `lalrState` in the result, corrupt tables → `SyntaxError`, no `DeleteTokens` thanks to GC).
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `formatError(grammar, result, text, sourceName)` and `expectedSymbols(grammar, lalrState)` (`src/diagnostics.ts`). Format and rules: `docs/DIAGNOSTICS.md`.

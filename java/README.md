@@ -51,3 +51,6 @@ if (r.isAccepted() && r.token() != null) System.out.println(r.token().dataText()
 
 ## Added for GOLD templates
 * `CharSet.ofUnits(int...)`, and `SymbolKind.of(int)`, `ActionKind.of(int)`, `ParseStatus.of(int)` – conversions from the numeric values written by the grammar template.
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `Diagnostics.formatError(grammar, result, text, sourceName)` and `expectedSymbols(grammar, lalrState)` (`Diagnostics.java`). Format and rules: `docs/DIAGNOSTICS.md`.

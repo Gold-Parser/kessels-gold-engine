@@ -65,3 +65,6 @@ Engine fix made for this sample: `Token`'s destructor now frees the tree iterati
 
 ## Added for GOLD templates
 * `CharSet::from_units(std::initializer_list<char16_t>)` – builds a set from code units written by the grammar template.
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `kessels::gold::format_error(grammar, result, text, source_name)` and `expected_symbols(grammar, lalr_state)` (`include/kessels/gold/diagnostics.hpp`, `src/diagnostics.cpp`). Format and rules: `docs/DIAGNOSTICS.md`.

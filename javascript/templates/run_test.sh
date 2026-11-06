@@ -7,4 +7,4 @@ expand() { python3 "$pgt/pgt_expand.py" "$here/$1" "$pgt/calc_grammar.json" "$wo
 expand "JavaScript - Kessels - Engine grammar.js.pgt" CalcGrammar.js && expand "JavaScript - Kessels - Engine template.js.pgt" Calc.js || { echo "FAIL javascript templates (expand)"; exit 1; }
 echo '{"type":"module"}' > "$work/package.json"                      # ES modules
 mkdir -p "$work/node_modules" && ln -s "$root/javascript" "$work/node_modules/kessels-gold-engine"   # "npm install" of the engine
-if "$pgt/check_cases.sh" -- node "$work/Calc.js"; then echo "PASS javascript templates"; else echo "FAIL javascript templates"; exit 1; fi
+"$pgt/check_cases.sh" -- node "$work/Calc.js" && "$root/tools/diag/check.sh" -- node "$work/Calc.js" && echo "PASS javascript templates" || { echo "FAIL javascript templates"; exit 1; }

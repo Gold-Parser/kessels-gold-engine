@@ -14,6 +14,7 @@
 //! ```
 
 mod charset;
+mod diagnostics;
 mod enums;
 mod grammar;
 mod lalr;
@@ -24,6 +25,7 @@ mod tokenizer;
 mod trace;
 
 pub use charset::CharSet;
+pub use diagnostics::{expected_symbols, format_error};
 pub use enums::{ActionKind, ParseStatus, SymbolKind};
 pub use grammar::{
     DfaEdge, DfaState, Grammar, LalrAction, LalrState, Rule, Symbol, EOF_SYMBOL, ERROR_SYMBOL,

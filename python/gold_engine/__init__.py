@@ -3,6 +3,7 @@
 Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006.
 """
 
+from .diagnostics import expected_symbols, format_error
 from .enums import EOF_SYMBOL, ERROR_SYMBOL, ActionKind, ParseStatus, SymbolKind
 from .grammar import (CharSet, DfaEdge, DfaState, Grammar, LalrAction, LalrState,
                       Rule, Symbol)
@@ -17,5 +18,5 @@ __all__ = [
     "EOF_SYMBOL", "ERROR_SYMBOL", "ActionKind", "ParseStatus", "SymbolKind",
     "CharSet", "DfaEdge", "DfaState", "Grammar", "LalrAction", "LalrState", "Rule", "Symbol",
     "LalrMachine", "LalrResult", "Parser", "ParseResult", "ParserOptions",
-    "Utf16Text", "decode_units", "Token", "DfaTokenizer", "ConsoleTrace", "ParseTrace",
+    "expected_symbols", "format_error", "Utf16Text", "decode_units", "Token", "DfaTokenizer", "ConsoleTrace", "ParseTrace",
 ]

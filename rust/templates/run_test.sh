@@ -15,4 +15,4 @@ edition = "2021"
 gold_engine = { path = "$root/rust" }
 TOML
 (cd "$work/app" && CARGO_TARGET_DIR="$work/target" RUSTFLAGS="-D warnings" cargo build --release --offline -q >"$work/build.log" 2>&1) || { tail -30 "$work/build.log"; echo "FAIL rust templates (build)"; exit 1; }
-if "$pgt/check_cases.sh" -- "$work/target/release/calc"; then echo "PASS rust templates"; else echo "FAIL rust templates"; exit 1; fi
+"$pgt/check_cases.sh" -- "$work/target/release/calc" && "$root/tools/diag/check.sh" -- "$work/target/release/calc" && echo "PASS rust templates" || { echo "FAIL rust templates"; exit 1; }

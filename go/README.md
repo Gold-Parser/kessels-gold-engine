@@ -31,3 +31,6 @@ See `docs/DESIGN.md` section 3-5: no NUL-terminator check, separate comment stac
 
 ## Added for GOLD templates
 * `NewCharSet(units ...uint16) []uint16` – sorted, de-duplicated character set from code units in any order (`DfaEdge.CharacterSet` must be sorted).
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `goldengine.FormatError(grammar, result, text, sourceName)` and `ExpectedSymbols(grammar, lalrState)` (`diagnostics.go`). Format and rules: `docs/DIAGNOSTICS.md`.

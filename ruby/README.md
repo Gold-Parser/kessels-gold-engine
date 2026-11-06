@@ -39,3 +39,6 @@ puts result.token.children.first.data_text if result.accepted?
 
 ## Added for GOLD templates
 * `Utf16Slice` includes `Enumerable` and has `each` (yields code units), so generated interpreters can iterate token data.
+
+## Diagnostics
+Compiler-style error messages (expected tokens, source line, caret): `GoldEngine::Diagnostics.format_error(grammar, result, text, source_name)` and `.expected_symbols(grammar, lalr_state)` (`lib/gold_engine/diagnostics.rb`). Format and rules: `docs/DIAGNOSTICS.md`.

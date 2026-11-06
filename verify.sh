@@ -17,6 +17,7 @@ if have g++; then g++ -std=c++20 -O2 -Icpp/include cpp/src/*.cpp cpp/sample/main
 if have dotnet; then mkdir -p "$T/empty"; (cd csharp && dotnet build Sample -o "$T/cs" -v q -p:RestoreSources="$T/empty" >/dev/null 2>&1 && check csharp dotnet "$T/cs/Sample.dll"; rm -rf */obj); else skip csharp; fi
 if have fpc; then (cd delphi && fpc -Mdelphiunicode -Fisrc -Fusrc -Fusample -FE"$T" -FU"$T" sample/GoldSample.dpr >/dev/null 2>&1 && check delphi "$T/GoldSample"); else skip delphi; fi
 
+have python3 && (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics >/dev/null 2>&1 && echo 'PASS  python diagnostics unit tests' || { echo 'FAIL  python diagnostics unit tests'; rc=1; })
 # GOLD Parser Builder templates (*.pgt): expanded for the Calc grammar with tools/pgt/pgt_expand.py, built with the
 # matching engine and diffed against tools/pgt/expected (recorded from the ORIGINAL C templates + C engine).
 if [ "${SKIP_TEMPLATES:-0}" != 1 ]; then

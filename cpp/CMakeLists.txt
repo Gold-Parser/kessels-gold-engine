@@ -11,7 +11,8 @@ add_library(kessels_gold
     src/console_trace.cpp
     src/tokenizer.cpp
     src/lalr_machine.cpp
-    src/parser.cpp)
+    src/parser.cpp
+    src/diagnostics.cpp)
 target_include_directories(kessels_gold PUBLIC include)
 if(MSVC)
     target_compile_options(kessels_gold PRIVATE /W4 /utf-8)
