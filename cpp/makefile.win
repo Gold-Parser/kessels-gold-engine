@@ -21,7 +21,8 @@ LIB_SOURCES = \
     $(SRC_DIR)/console_trace.cpp \
     $(SRC_DIR)/tokenizer.cpp \
     $(SRC_DIR)/lalr_machine.cpp \
-    $(SRC_DIR)/parser.cpp
+    $(SRC_DIR)/parser.cpp \
+    $(SRC_DIR)/diagnostics.cpp
 
 LIB_OBJECTS = $(patsubst $(SRC_DIR)/%.cpp,$(OBJ_DIR)/%.o,$(LIB_SOURCES))
 
