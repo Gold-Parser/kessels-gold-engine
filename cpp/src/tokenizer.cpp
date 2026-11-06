@@ -3,43 +3,31 @@
 
 namespace kessels::gold {
 
-namespace {
-
-const DfaEdge* find_edge(const DfaState& state, char16_t ch) noexcept {
-    for (const DfaEdge& edge : state.edges) {
-        if (edge.character_set.contains(ch)) return &edge;
-    }
-    return nullptr;
-}
-
-}  // namespace
 
 ScannedToken DfaTokenizer::next_token() {
     if (position_ >= text_.size()) return {eof_symbol_index, std::nullopt};
 
     const std::size_t available = text_.size() - position_;
-    int dfa = grammar_.initial_dfa_state;
+    int dfa = tables_->initial_dfa_state();
     std::size_t length = 0;
     int accept_dfa = -1;
     std::size_t accept_length = 0;
 
     while (length < available) {
-        const DfaState& state = grammar_.dfa_states[static_cast<std::size_t>(dfa)];
-        if (state.accept_symbol >= 0) {
+        if (tables_->dfa_accept(dfa) >= 0) {
             accept_dfa = dfa;
             accept_length = length;
         }
-        const DfaEdge* edge = find_edge(state, text_[position_ + length]);
-        if (edge == nullptr) break;
-        dfa = edge->target_state;
+        const int next = tables_->dfa_next(dfa, text_[position_ + length]);
+        if (next < 0) break;
+        dfa = next;
         ++length;
     }
 
-    const int final_accept = grammar_.dfa_states[static_cast<std::size_t>(dfa)].accept_symbol;
+    const int final_accept = tables_->dfa_accept(dfa);
     if (final_accept >= 0) return {final_accept, consume(length)};
     if (accept_dfa >= 0) {
-        return {grammar_.dfa_states[static_cast<std::size_t>(accept_dfa)].accept_symbol,
-                consume(accept_length)};
+        return {tables_->dfa_accept(accept_dfa), consume(accept_length)};
     }
     return {error_symbol_index, consume(1)};
 }

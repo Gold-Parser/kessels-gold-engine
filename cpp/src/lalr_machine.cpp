@@ -7,40 +7,33 @@ namespace kessels::gold {
 
 using detail::trace_line;
 
-const LalrAction* LalrMachine::find_action(int state, int symbol) const noexcept {
-    for (const LalrAction& action : grammar_.lalr_states[static_cast<std::size_t>(state)].actions) {
-        if (action.entry == symbol) return &action;
-    }
-    return nullptr;
-}
-
 FeedResult LalrMachine::feed(std::unique_ptr<Token>& input) {
     const auto name_of = [this](int symbol) -> std::u16string_view {
         return grammar_.symbols[static_cast<std::size_t>(symbol)].name;
     };
     (void)name_of;
     for (;;) {
-        const LalrAction* action = find_action(state_, input->symbol);
-        if (action == nullptr) {
+        const FlatTables::Action action = tables_.lalr_action(state_, input->symbol);
+        if (!action.found) {
             trace_line(trace_, u"LALR Syntax error: symbol ", input->symbol,
                        u" not found in LALR table ", state_, u".");
             return FeedResult::SyntaxError;
         }
-        switch (action->kind) {
+        switch (action.kind) {
             case ActionKind::Accept:
-                trace_line(trace_, u"LALR Accept: Target=", action->target);
+                trace_line(trace_, u"LALR Accept: Target=", action.target);
                 return FeedResult::Accept;
             case ActionKind::Shift:
             case ActionKind::Goto: {
-                const bool is_shift = action->kind == ActionKind::Shift;
+                const bool is_shift = action.kind == ActionKind::Shift;
                 const int previous = state_;
-                state_ = action->target;
+                state_ = action.target;
                 trace_line(trace_, is_shift ? u"LALR Shift: Lalr=" : u"LALR Goto: Lalr=", state_);
                 stack_.push_back({std::move(input), previous});
                 return is_shift ? FeedResult::Shift : FeedResult::Goto;
             }
             case ActionKind::Reduce:
-                if (!reduce(action->target, *input)) return FeedResult::SyntaxError;
+                if (!reduce(action.target, *input)) return FeedResult::SyntaxError;
                 break;
         }
     }
@@ -105,13 +98,13 @@ bool LalrMachine::reduce(int rule_index, const Token& input) {
 }
 
 bool LalrMachine::step_non_terminal(std::unique_ptr<Token> token) {
-    const LalrAction* action = find_action(state_, token->symbol);
-    if (action == nullptr || (action->kind != ActionKind::Goto && action->kind != ActionKind::Shift)) {
+    const FlatTables::Action action = tables_.lalr_action(state_, token->symbol);
+    if (!action.found || (action.kind != ActionKind::Goto && action.kind != ActionKind::Shift)) {
         return false;  // corrupt tables
     }
     const int previous = state_;
-    state_ = action->target;
-    trace_line(trace_, action->kind == ActionKind::Goto ? u"LALR Goto: Lalr=" : u"LALR Shift: Lalr=", state_);
+    state_ = action.target;
+    trace_line(trace_, action.kind == ActionKind::Goto ? u"LALR Goto: Lalr=" : u"LALR Shift: Lalr=", state_);
     stack_.push_back({std::move(token), previous});
     return true;
 }

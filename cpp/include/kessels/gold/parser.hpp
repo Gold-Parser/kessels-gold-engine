@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "kessels/gold/flat_tables.hpp"
 #include "kessels/gold/grammar.hpp"
 #include "kessels/gold/parse_trace.hpp"
 #include "kessels/gold/token.hpp"
@@ -33,7 +34,8 @@ struct ParseResult {
 /// Stateless between calls; the grammar must outlive the parser.
 class Parser {
 public:
-    explicit Parser(const Grammar& grammar) noexcept : grammar_(grammar) {}
+    /// Compiles the flat lookup tables once; reuse one Parser for many texts.
+    explicit Parser(const Grammar& grammar) : grammar_(grammar), tables_(std::make_shared<const FlatTables>(grammar)) {}
 
     [[nodiscard]] ParseResult parse(TextPtr text, const ParserOptions& options = {}) const;
     [[nodiscard]] ParseResult parse_string(std::u16string text, const ParserOptions& options = {}) const;
@@ -45,6 +47,7 @@ private:
     [[nodiscard]] ParseResult run(TextPtr text, const ParserOptions& options) const;
 
     const Grammar& grammar_;
+    std::shared_ptr<const FlatTables> tables_;
 };
 
 }  // namespace kessels::gold

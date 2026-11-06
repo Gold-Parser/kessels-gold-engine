@@ -47,8 +47,8 @@ ParseResult Parser::run(TextPtr text, const ParserOptions& options) const {
     if (text->length() == 0) return make_result(ParseStatus::Accept, nullptr, -1, text);
 
     ParseTrace* const trace = options.trace;
-    DfaTokenizer tokenizer(grammar_, text->view());
-    LalrMachine machine(grammar_, options.trim_reductions, trace);
+    DfaTokenizer tokenizer(tables_, text->view());
+    LalrMachine machine(grammar_, *tables_, options.trim_reductions, trace);
     std::vector<std::unique_ptr<Token>> comment_starts;  // separate from the parse stack
 
     for (;;) {

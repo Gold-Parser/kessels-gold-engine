@@ -9,6 +9,7 @@ add_library(kessels_gold
     src/grammar.cpp
     src/utf16_text.cpp
     src/console_trace.cpp
+    src/flat_tables.cpp
     src/tokenizer.cpp
     src/lalr_machine.cpp
     src/parser.cpp

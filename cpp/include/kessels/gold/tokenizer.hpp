@@ -2,9 +2,11 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string_view>
 
+#include "kessels/gold/flat_tables.hpp"
 #include "kessels/gold/grammar.hpp"
 
 namespace kessels::gold {
@@ -17,8 +19,11 @@ struct ScannedToken {
 /// Longest-match DFA scanner (RetrieveToken/ReadString). Owns the cursor and line/column.
 class DfaTokenizer {
 public:
-    DfaTokenizer(const Grammar& grammar, std::u16string_view text) noexcept
-        : grammar_(grammar), text_(text) {}
+    /// Compiles the flat tables itself; prefer the overload below when scanning many texts.
+    DfaTokenizer(const Grammar& grammar, std::u16string_view text)
+        : DfaTokenizer(std::make_shared<const FlatTables>(grammar), text) {}
+    DfaTokenizer(std::shared_ptr<const FlatTables> tables, std::u16string_view text) noexcept
+        : tables_(std::move(tables)), text_(text) {}
 
     [[nodiscard]] ScannedToken next_token();
     /// Skips the rest of the current line including its line break.
@@ -30,7 +35,7 @@ public:
 private:
     std::u16string_view consume(std::size_t count) noexcept;
 
-    const Grammar& grammar_;
+    std::shared_ptr<const FlatTables> tables_;
     std::u16string_view text_;
     std::size_t position_{0};
     long line_{1};
