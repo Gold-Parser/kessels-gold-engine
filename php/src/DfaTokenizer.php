@@ -18,9 +18,12 @@ final class DfaTokenizer
     private int $line = 1;
     private int $column = 1;
     private readonly int $total;
+    private readonly FlatTables $tables;
 
-    public function __construct(private readonly Grammar $grammar, private readonly Utf16Text $text)
+    /** @param FlatTables|Grammar $tables compiled once per grammar (a plain Grammar is compiled here) */
+    public function __construct(FlatTables|Grammar $tables, private readonly Utf16Text $text)
     {
+        $this->tables = $tables instanceof FlatTables ? $tables : new FlatTables($tables);
         $this->total = $text->length();
     }
 
@@ -43,25 +46,20 @@ final class DfaTokenizer
             return new Token(-1, [], WellKnownSymbol::EOF, null, $line, $column);
         }
 
-        $dfaStates = $this->grammar->dfaStates;
-        $dfa = $this->grammar->initialDfaState;
+        $tables = $this->tables;
+        $accept = $tables->dfaAccept;
+        $ascii = $tables->dfaAscii;
+        $dfa = $tables->grammar->initialDfaState;
         $length = 0;
         $acceptDfa = -1;
         $acceptLength = 0;
         while ($this->pos + $length < $this->total) {
-            $state = $dfaStates[$dfa];
-            if ($state->acceptSymbol >= 0) {
+            if ($accept[$dfa] >= 0) {
                 $acceptDfa = $dfa;
                 $acceptLength = $length;
             }
             $unit = $this->text->at($this->pos + $length);
-            $target = -1;
-            foreach ($state->edges as $edge) {
-                if ($edge->characterSet->contains($unit)) {
-                    $target = $edge->targetState;
-                    break;
-                }
-            }
+            $target = $unit < 256 ? $ascii[($dfa << 8) + $unit] : $tables->dfaNext($dfa, $unit);
             if ($target < 0) {
                 break;
             }
@@ -69,11 +67,11 @@ final class DfaTokenizer
             $length++;
         }
 
-        if ($dfaStates[$dfa]->acceptSymbol >= 0) {
-            return new Token(-1, [], $dfaStates[$dfa]->acceptSymbol, $this->read($length), $line, $column);
+        if ($accept[$dfa] >= 0) {
+            return new Token(-1, [], $accept[$dfa], $this->read($length), $line, $column);
         }
         if ($acceptDfa >= 0) {
-            return new Token(-1, [], $dfaStates[$acceptDfa]->acceptSymbol, $this->read($acceptLength), $line, $column);
+            return new Token(-1, [], $accept[$acceptDfa], $this->read($acceptLength), $line, $column);
         }
 
         return new Token(-1, [], WellKnownSymbol::ERROR, $this->read(1), $line, $column);

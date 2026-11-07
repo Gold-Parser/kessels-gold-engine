@@ -16,6 +16,7 @@
 mod charset;
 mod diagnostics;
 mod enums;
+mod flat_tables;
 mod grammar;
 mod lalr;
 mod parser;
@@ -25,8 +26,9 @@ mod tokenizer;
 mod trace;
 
 pub use charset::CharSet;
-pub use diagnostics::{expected_symbols, format_error};
+pub use diagnostics::{exact_expected_symbols, expected_symbols, format_error};
 pub use enums::{ActionKind, ParseStatus, SymbolKind};
+pub use flat_tables::FlatTables;
 pub use grammar::{
     DfaEdge, DfaState, Grammar, LalrAction, LalrState, Rule, Symbol, EOF_SYMBOL, ERROR_SYMBOL,
 };

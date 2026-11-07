@@ -9,9 +9,11 @@ import java.util.List;
 /** Parser driver (C: Parse). Stateless between calls, so one instance can be reused. */
 public final class Parser {
     private final Grammar grammar;
+    private final FlatTables tables;
 
     public Parser(Grammar grammar) {
         this.grammar = grammar;
+        this.tables = new FlatTables(grammar);
     }
 
     public ParseResult parseString(String text) {
@@ -35,8 +37,8 @@ public final class Parser {
             return ParseResult.of(ParseStatus.ACCEPT, null);
         }
         ParseTrace trace = options.trace();
-        DfaTokenizer tokenizer = new DfaTokenizer(grammar, text);
-        LalrMachine machine = new LalrMachine(grammar, options.trimReductions(), trace);
+        DfaTokenizer tokenizer = new DfaTokenizer(tables, text);
+        LalrMachine machine = new LalrMachine(tables, grammar, options.trimReductions(), trace);
         List<Token> commentStarts = new ArrayList<>();
 
         while (true) {
@@ -78,11 +80,13 @@ public final class Parser {
                 default -> { }
             }
 
-            emit(trace, "Token Read: Lalr=" + machine.state() + " Symbol=" + grammar.nameOf(token.symbol())
-                    + "[" + token.symbol() + "] Value='" + (token.data() == null ? "(null)" : token.data()) + "'");
+            if (trace != null) {
+                emit(trace, "Token Read: Lalr=" + machine.state() + " Symbol=" + grammar.nameOf(token.symbol())
+                        + "[" + token.symbol() + "] Value='" + (token.data() == null ? "(null)" : token.data()) + "'");
+            }
             switch (machine.feed(token)) {
                 case SYNTAX_ERROR -> {
-                    return new ParseResult(ParseStatus.SYNTAX_ERROR, token, machine.state());
+                    return new ParseResult(ParseStatus.SYNTAX_ERROR, token, machine.state(), machine.errorStack());
                 }
                 case ACCEPT -> {
                     return ParseResult.of(ParseStatus.ACCEPT, machine.top());

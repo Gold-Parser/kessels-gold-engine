@@ -9,6 +9,9 @@ type ParseResult struct {
 	Status    ParseStatus
 	Token     *Token // root on accept, offending/innermost token on error; may be nil
 	LalrState int    // meaningful for ParseSyntaxError, else -1
+	// LalrStack is the LALR state stack (bottom to top) before the failing token caused any reduction;
+	// set for ParseSyntaxError only (see ExactExpectedSymbols).
+	LalrStack []int
 }
 
 // IsAccepted reports whether parsing succeeded.
@@ -23,10 +26,12 @@ type ParserOptions struct {
 // Parser drives tokenizer and LALR machine. It is stateless between calls.
 type Parser struct {
 	grammar *Grammar
+	tables  *FlatTables
 }
 
 // NewParser creates a parser for the grammar.
-func NewParser(g *Grammar) *Parser { return &Parser{grammar: g} }
+// The lookup tables are compiled once here; reuse one Parser for many texts.
+func NewParser(g *Grammar) *Parser { return &Parser{grammar: g, tables: NewFlatTables(g)} }
 
 // ParseString parses a Go string.
 func (p *Parser) ParseString(s string, opt ParserOptions) ParseResult {
@@ -48,8 +53,8 @@ func (p *Parser) Parse(text *Utf16Text, opt ParserOptions) ParseResult {
 		return ParseResult{Status: ParseAccept, LalrState: -1}
 	}
 	g := p.grammar
-	tk := NewDfaTokenizer(g, text)
-	m := NewLalrMachine(g, opt.TrimReductions, opt.Trace)
+	tk := NewDfaTokenizer(p.tables, text)
+	m := NewLalrMachine(p.tables, opt.TrimReductions, opt.Trace)
 	var comments []*Token
 	for {
 		line, col := tk.Line, tk.Column
@@ -83,14 +88,16 @@ func (p *Parser) Parse(text *Utf16Text, opt ParserOptions) ParseResult {
 			p.trace(opt, fmt.Sprintf("Error: tokenizer returned SYMBOLNONTERMINAL '%s'.", tok.DataText()))
 			return ParseResult{Status: ParseTokenError, Token: tok, LalrState: -1}
 		}
-		value := "(null)"
-		if has {
-			value = tok.DataText()
+		if opt.Trace != nil {
+			value := "(null)"
+			if has {
+				value = tok.DataText()
+			}
+			p.trace(opt, fmt.Sprintf("Token Read: Lalr=%d Symbol=%s[%d] Value='%s'", m.State, g.Symbols[sym].Name, sym, value))
 		}
-		p.trace(opt, fmt.Sprintf("Token Read: Lalr=%d Symbol=%s[%d] Value='%s'", m.State, g.Symbols[sym].Name, sym, value))
 		switch m.Feed(tok) {
 		case LalrSyntaxError:
-			return ParseResult{Status: ParseSyntaxError, Token: tok, LalrState: m.State}
+			return ParseResult{Status: ParseSyntaxError, Token: tok, LalrState: m.State, LalrStack: m.ErrorStack()}
 		case LalrAccept:
 			return ParseResult{Status: ParseAccept, Token: m.Top(), LalrState: -1}
 		}

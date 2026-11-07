@@ -53,6 +53,40 @@ final class Diagnostics
         return [...$terminals, ...$eof];
     }
 
+    /**
+     * Terminals that really are acceptable next, ascending by index with EOF last. Each terminal is dry-run
+     * on a copy of the state stack as it was before the failing token triggered its reductions, so LALR
+     * lookahead merging cannot add or hide entries.
+     *
+     * @param list<int> $lalrStack
+     * @return list<int>
+     */
+    public static function exactExpectedSymbols(Grammar $grammar, array $lalrStack): array
+    {
+        if ($lalrStack === []) {
+            return [];
+        }
+        foreach ($lalrStack as $state) {
+            if ($state < 0 || $state >= count($grammar->lalrStates)) {
+                return [];
+            }
+        }
+        $terminals = [];
+        $eof = [];
+        foreach ($grammar->symbols as $index => $symbol) {
+            if ($symbol->kind === SymbolKind::Terminal) {
+                $terminals[] = $index;
+            } elseif ($symbol->kind === SymbolKind::Eof) {
+                $eof[] = $index;
+            }
+        }
+
+        return array_values(array_filter(
+            [...$terminals, ...$eof],
+            static fn (int $s): bool => LalrMachine::accepts($grammar, $lalrStack, $s),
+        ));
+    }
+
     /** Multi-line message for a failed parse, null when the parse was accepted. */
     public static function formatError(Grammar $grammar, ParseResult $result, Utf16Text $text, string $sourceName = '<input>'): ?string
     {
@@ -71,7 +105,9 @@ final class Diagnostics
                 $found = $shown ?? 'end of input';
                 $names = array_map(
                     static fn (int $s): string => self::symbolName($grammar, $s),
-                    self::expectedSymbols($grammar, $result->lalrState),
+                    $result->lalrStack !== []
+                        ? self::exactExpectedSymbols($grammar, $result->lalrStack)
+                        : self::expectedSymbols($grammar, $result->lalrState),
                 );
                 $message = $names === [] ? "unexpected $found" : 'expected ' . self::list($names) . ", found $found";
                 $label = count($names) === 1

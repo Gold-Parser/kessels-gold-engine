@@ -11,11 +11,14 @@ namespace Kessels\GoldEngine;
 /** Driver loop: comments, whitespace, error kinds. Stateless between parse() calls, reusable. */
 final class Parser
 {
+    private readonly FlatTables $tables;
+
     public function __construct(
         private readonly Grammar $grammar,
         private readonly bool $trimReductions = false,
         private readonly ?ParseTrace $trace = null,
     ) {
+        $this->tables = new FlatTables($grammar);
     }
 
     /** Per-call $trimReductions / $trace override the constructor defaults when given. */
@@ -26,8 +29,8 @@ final class Parser
         }
         $trace ??= $this->trace;
         $symbols = $this->grammar->symbols;
-        $tokenizer = new DfaTokenizer($this->grammar, $text);
-        $machine = new LalrMachine($this->grammar, $trimReductions ?? $this->trimReductions, $trace);
+        $tokenizer = new DfaTokenizer($this->tables, $text);
+        $machine = new LalrMachine($this->tables, $trimReductions ?? $this->trimReductions, $trace);
         /** @var list<Token> $commentStarts */
         $commentStarts = [];
 
@@ -74,7 +77,7 @@ final class Parser
             }
             $result = $machine->feed($token);
             if ($result === LalrResult::SyntaxError) {
-                return new ParseResult(ParseStatus::SyntaxError, $token, $machine->state());
+                return new ParseResult(ParseStatus::SyntaxError, $token, $machine->state(), $machine->errorStack());
             }
             if ($result === LalrResult::Accept) {
                 return new ParseResult(ParseStatus::Accept, $machine->top());

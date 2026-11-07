@@ -64,8 +64,41 @@ begin
   FChildren := TObjectList<TToken>.Create(True);
 end;
 
-destructor TToken.Destroy;
+{ Moves the children of ANode onto APending without freeing them. }
+procedure DetachChildren(ANode: TToken; APending: TList<TToken>);
+var
+  I: Integer;
 begin
+  if (ANode.FChildren = nil) or (ANode.FChildren.Count = 0) then
+    Exit;
+  ANode.FChildren.OwnsObjects := False;
+  for I := 0 to ANode.FChildren.Count - 1 do
+    APending.Add(ANode.FChildren[I]);
+  ANode.FChildren.Clear;
+end;
+
+{ Iterative: a deeply nested tree (e.g. a long left-recursive list) must not exhaust the stack. }
+destructor TToken.Destroy;
+var
+  Pending: TList<TToken>;
+  Node: TToken;
+begin
+  if (FChildren <> nil) and (FChildren.Count > 0) then
+  begin
+    Pending := TList<TToken>.Create;
+    try
+      DetachChildren(Self, Pending);
+      while Pending.Count > 0 do
+      begin
+        Node := Pending[Pending.Count - 1];
+        Pending.Delete(Pending.Count - 1);
+        DetachChildren(Node, Pending);
+        Node.Free;
+      end;
+    finally
+      Pending.Free;
+    end;
+  end;
   FChildren.Free;
   inherited;
 end;

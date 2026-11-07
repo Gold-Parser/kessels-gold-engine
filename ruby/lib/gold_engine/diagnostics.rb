@@ -26,6 +26,18 @@ module GoldEngine
       terminals + eof
     end
 
+    # Terminals that really are acceptable next, ascending by index with EOF last. Each terminal is dry-run on a
+    # copy of the state stack as it was before the failing token triggered its reductions, so LALR lookahead
+    # merging cannot add or hide entries.
+    def exact_expected_symbols(grammar, lalr_stack)
+      return [] if lalr_stack.empty? || !lalr_stack.all? { |s| s.between?(0, grammar.lalr_states.size - 1) }
+
+      indexes = grammar.symbols.each_index.to_a
+      terminals = indexes.select { |i| grammar.symbols[i].kind == SymbolKind::TERMINAL }
+      eof = indexes.select { |i| grammar.symbols[i].kind == SymbolKind::EOF }
+      (terminals + eof).select { |s| LalrMachine.accepts?(grammar, lalr_stack, s) }
+    end
+
     # Multi-line message for a failed parse, nil when the parse was accepted.
     def format_error(grammar, result, text, source_name = '<input>')
       status = result.status
@@ -46,7 +58,10 @@ module GoldEngine
       case status
       when ParseStatus::SYNTAX_ERROR
         found = shown || 'end of input'
-        names = expected_symbols(grammar, result.lalr_state).map { |s| symbol_name(grammar, s) }
+        expected = if result.lalr_stack.empty? then expected_symbols(grammar, result.lalr_state)
+                   else exact_expected_symbols(grammar, result.lalr_stack)
+                   end
+        names = expected.map { |s| symbol_name(grammar, s) }
         message = names.empty? ? "unexpected #{found}" : "expected #{list(names)}, found #{found}"
         label = if names.size == 1 then "expected #{names[0]} here"
                 else shown ? 'unexpected token' : 'unexpected end of input'

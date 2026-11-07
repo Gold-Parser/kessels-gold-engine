@@ -54,3 +54,9 @@ if (r.isAccepted() && r.token() != null) System.out.println(r.token().dataText()
 
 ## Diagnostics
 Compiler-style error messages (expected tokens, source line, caret): `Diagnostics.formatError(grammar, result, text, sourceName)` and `expectedSymbols(grammar, lalrState)` (`Diagnostics.java`). Format and rules: `docs/DIAGNOSTICS.md`.
+
+## Performance
+The parser compiles the grammar into flat lookup tables once (`FlatTables`); share one per grammar when using the tokenizer or LALR machine directly. See `docs/PERFORMANCE.md` and run `java/bench/run.sh`.
+
+## Exact expected lists
+`format_error` lists exactly the terminals that can follow: `Diagnostics.exactExpectedSymbols(grammar, result.lalrStack())` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.

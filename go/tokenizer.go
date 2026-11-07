@@ -4,16 +4,17 @@ package goldengine
 
 // DfaTokenizer scans tokens with longest-match semantics and tracks line/column.
 type DfaTokenizer struct {
-	grammar *Grammar
-	text    *Utf16Text
-	pos     int
-	Line    int
-	Column  int
+	tables *FlatTables
+	text   *Utf16Text
+	pos    int
+	Line   int
+	Column int
 }
 
-// NewDfaTokenizer creates a tokenizer positioned at the start of text.
-func NewDfaTokenizer(g *Grammar, text *Utf16Text) *DfaTokenizer {
-	return &DfaTokenizer{grammar: g, text: text, Line: 1, Column: 1}
+// NewDfaTokenizer creates a tokenizer positioned at the start of text. Build the tables once with NewFlatTables
+// and share them between tokenizers.
+func NewDfaTokenizer(tables *FlatTables, text *Utf16Text) *DfaTokenizer {
+	return &DfaTokenizer{tables: tables, text: text, Line: 1, Column: 1}
 }
 
 // NextToken returns the next symbol and its data view (ok=false means no data, i.e. EOF).
@@ -22,32 +23,24 @@ func (t *DfaTokenizer) NextToken() (symbol int, data []uint16, ok bool) {
 	if t.pos >= n {
 		return eofSymbol, nil, false
 	}
-	dfas := t.grammar.DfaStates
-	dfa, length, acceptDfa, acceptLen := t.grammar.InitialDfaState, 0, -1, 0
+	tables := t.tables
+	dfa, length, acceptDfa, acceptLen := tables.grammar.InitialDfaState, 0, -1, 0
 	for t.pos+length < n {
-		if dfas[dfa].AcceptSymbol >= 0 {
+		if tables.dfaAccept[dfa] >= 0 {
 			acceptDfa, acceptLen = dfa, length
 		}
-		c := t.text.At(t.pos + length)
-		edges := dfas[dfa].Edges
-		found := -1
-		for i := range edges {
-			if charSetContains(edges[i].CharacterSet, c) {
-				found = i
-				break
-			}
-		}
-		if found < 0 {
+		next := tables.dfaNext(dfa, t.text.At(t.pos+length))
+		if next < 0 {
 			break
 		}
-		dfa = edges[found].TargetState
+		dfa = next
 		length++
 	}
-	if dfas[dfa].AcceptSymbol >= 0 {
-		return dfas[dfa].AcceptSymbol, t.read(length), true
+	if accept := tables.dfaAccept[dfa]; accept >= 0 {
+		return int(accept), t.read(length), true
 	}
 	if acceptDfa >= 0 {
-		return dfas[acceptDfa].AcceptSymbol, t.read(acceptLen), true
+		return int(tables.dfaAccept[acceptDfa]), t.read(acceptLen), true
 	}
 	return errorSymbol, t.read(1), true
 }

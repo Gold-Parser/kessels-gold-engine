@@ -1,5 +1,6 @@
 // Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006
 import { LalrMachine } from './LalrMachine.js';
+import { FlatTables } from './FlatTables.js';
 import { DfaTokenizer } from './DfaTokenizer.js';
 import { LalrResult, ParseStatus, SymbolKind } from './enums.js';
 import { ParseResult } from './ParseResult.js';
@@ -8,6 +9,7 @@ import { Utf16Text } from './Utf16Text.js';
 /** Driver loop: comments, whitespace, error kinds. Stateless between parse() calls. */
 export class Parser {
   #grammar;
+  #tables;
   #options;
 
   /**
@@ -16,6 +18,7 @@ export class Parser {
    */
   constructor(grammar, options = {}) {
     this.#grammar = grammar;
+    this.#tables = new FlatTables(grammar);
     this.#options = { trimReductions: false, trace: null, ...options };
   }
 
@@ -25,8 +28,8 @@ export class Parser {
     if (text.length === 0) return new ParseResult(ParseStatus.Accept);
 
     const symbols = this.#grammar.symbols;
-    const tokenizer = new DfaTokenizer(this.#grammar, text);
-    const machine = new LalrMachine(this.#grammar, trimReductions, trace);
+    const tokenizer = new DfaTokenizer(this.#tables, text);
+    const machine = new LalrMachine(this.#tables, this.#grammar, trimReductions, trace);
     const commentStarts = [];
 
     for (;;) {
@@ -67,7 +70,7 @@ export class Parser {
       }
       const result = machine.feed(token);
       if (result === LalrResult.SyntaxError) {
-        return new ParseResult(ParseStatus.SyntaxError, token, machine.state);
+        return new ParseResult(ParseStatus.SyntaxError, token, machine.state, machine.errorStack());
       }
       if (result === LalrResult.Accept) return new ParseResult(ParseStatus.Accept, machine.top());
     }

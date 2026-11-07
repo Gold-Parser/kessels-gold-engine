@@ -3,14 +3,19 @@ package com.kessels.gold.engine;
 
 /** Longest-match DFA scanner (C: RetrieveToken / ReadString) that also tracks line and column. */
 public final class DfaTokenizer {
-    private final Grammar grammar;
+    private final FlatTables tables;
     private final Utf16Text text;
     private int position;
     private int line = 1;
     private int column = 1;
 
+    /** Compiles the flat tables itself; prefer the overload below when scanning many texts. */
     public DfaTokenizer(Grammar grammar, Utf16Text text) {
-        this.grammar = grammar;
+        this(new FlatTables(grammar), text);
+    }
+
+    public DfaTokenizer(FlatTables tables, Utf16Text text) {
+        this.tables = tables;
         this.text = text;
     }
 
@@ -27,30 +32,28 @@ public final class DfaTokenizer {
             return Token.terminal(Grammar.EOF_SYMBOL, null, startLine, startColumn);
         }
 
-        DfaState[] states = grammar.dfaStates();
-        int dfa = grammar.initialDfaState();
+        int dfa = tables.initialDfaState();
         int scanned = 0;
         int acceptDfa = -1;
         int acceptLength = 0;
         while (position + scanned < length) {
-            DfaState current = states[dfa];
-            if (current.isAccepting()) {
+            if (tables.dfaAccept(dfa) >= 0) {
                 acceptDfa = dfa;
                 acceptLength = scanned;
             }
-            DfaEdge edge = current.findEdge(text.at(position + scanned));
-            if (edge == null) {
+            int next = tables.dfaNext(dfa, text.at(position + scanned));
+            if (next < 0) {
                 break;
             }
-            dfa = edge.targetState();
+            dfa = next;
             scanned++;
         }
 
-        if (states[dfa].isAccepting()) {
-            return read(states[dfa].acceptSymbol(), scanned, startLine, startColumn);
+        if (tables.dfaAccept(dfa) >= 0) {
+            return read(tables.dfaAccept(dfa), scanned, startLine, startColumn);
         }
         if (acceptDfa >= 0) {
-            return read(states[acceptDfa].acceptSymbol(), acceptLength, startLine, startColumn);
+            return read(tables.dfaAccept(acceptDfa), acceptLength, startLine, startColumn);
         }
         return read(Grammar.ERROR_SYMBOL, 1, startLine, startColumn);
     }

@@ -14,11 +14,14 @@ final readonly class ParseResult
     /**
      * @param ?Token $token root on Accept, offending/innermost token on error
      * @param int $lalrState LALR state at a SyntaxError, otherwise -1
+     * @param list<int> $lalrStack SyntaxError only: LALR state stack, bottom to top, before the failing token
+     *                             caused any reduction (see Diagnostics::exactExpectedSymbols)
      */
     public function __construct(
         public ParseStatus $status,
         public ?Token $token = null,
         public int $lalrState = -1,
+        public array $lalrStack = [],
     ) {
     }
 

@@ -2,6 +2,7 @@
 // Compiler-style error messages for failed parses (see docs/DIAGNOSTICS.md).
 // Added on top of the engine port; the layout is identical in every language port.
 import { ActionKind, ParseStatus, SymbolKind } from './enums.js';
+import { LalrMachine } from './LalrMachine.js';
 
 const CR = 0x0d;
 const LF = 0x0a;
@@ -30,6 +31,25 @@ export function expectedSymbols(grammar, lalrState) {
 }
 
 /**
+ * Terminals that really are acceptable next, ascending by index with EOF last. Each terminal is dry-run on
+ * a copy of the state stack as it was before the failing token triggered its reductions, so LALR lookahead
+ * merging cannot add or hide entries.
+ * @param {import('./Grammar.js').Grammar} grammar
+ * @param {readonly number[]} lalrStack
+ * @returns {number[]}
+ */
+export function exactExpectedSymbols(grammar, lalrStack) {
+  if (lalrStack.length === 0 || lalrStack.some((s) => s < 0 || s >= grammar.lalrStates.length)) return [];
+  const terminals = [];
+  const eof = [];
+  grammar.symbols.forEach((symbol, index) => {
+    if (symbol.kind === SymbolKind.Terminal) terminals.push(index);
+    else if (symbol.kind === SymbolKind.Eof) eof.push(index);
+  });
+  return [...terminals, ...eof].filter((s) => LalrMachine.accepts(grammar, lalrStack, s));
+}
+
+/**
  * Multi-line message for a failed parse, null when the parse was accepted.
  * @param {import('./Grammar.js').Grammar} grammar
  * @param {import('./ParseResult.js').ParseResult} result
@@ -47,7 +67,10 @@ export function formatError(grammar, result, text, sourceName = '<input>') {
   let label;
   if (status === ParseStatus.SyntaxError) {
     const found = shown ?? 'end of input';
-    const names = expectedSymbols(grammar, result.lalrState).map((s) => symbolName(grammar, s));
+    const expected = result.lalrStack.length > 0
+      ? exactExpectedSymbols(grammar, result.lalrStack)
+      : expectedSymbols(grammar, result.lalrState);
+    const names = expected.map((s) => symbolName(grammar, s));
     message = names.length === 0 ? `unexpected ${found}` : `expected ${list(names)}, found ${found}`;
     label = names.length === 1 ? `expected ${names[0]} here` : shown !== null ? 'unexpected token' : 'unexpected end of input';
   } else if (status === ParseStatus.LexicalError) {

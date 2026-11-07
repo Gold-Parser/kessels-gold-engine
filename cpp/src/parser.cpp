@@ -21,8 +21,9 @@ std::unique_ptr<Token> make_terminal(const ScannedToken& scanned, long line, lon
     return token;
 }
 
-ParseResult make_result(ParseStatus status, std::unique_ptr<Token> token, int lalr_state, const TextPtr& text) {
-    return ParseResult{status, std::move(token), lalr_state, text};
+ParseResult make_result(ParseStatus status, std::unique_ptr<Token> token, int lalr_state, const TextPtr& text,
+                        std::vector<int> lalr_stack = {}) {
+    return ParseResult{status, std::move(token), lalr_state, text, std::move(lalr_stack)};
 }
 
 }  // namespace
@@ -31,7 +32,7 @@ ParseResult Parser::parse(TextPtr text, const ParserOptions& options) const {
     try {
         return run(std::move(text), options);
     } catch (const std::bad_alloc&) {
-        return ParseResult{ParseStatus::MemoryError, nullptr, -1, nullptr};
+        return ParseResult{ParseStatus::MemoryError, nullptr, -1, nullptr, {}};
     }
 }
 
@@ -99,7 +100,7 @@ ParseResult Parser::run(TextPtr text, const ParserOptions& options) const {
         std::unique_ptr<Token> token = make_terminal(scanned, line, column);
         switch (machine.feed(token)) {
             case FeedResult::SyntaxError:
-                return make_result(ParseStatus::SyntaxError, std::move(token), machine.state(), text);
+                return make_result(ParseStatus::SyntaxError, std::move(token), machine.state(), text, machine.error_stack());
             case FeedResult::Accept:
                 return make_result(ParseStatus::Accept, machine.release_top(), -1, text);
             case FeedResult::Shift:

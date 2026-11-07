@@ -12,7 +12,7 @@ uses
 {$ELSE}
   System.SysUtils, System.Generics.Collections,
 {$ENDIF}
-  Gold.Engine.Types, Gold.Engine.Grammar, Gold.Engine.Text, Gold.Engine.Token,
+  Gold.Engine.Types, Gold.Engine.Grammar, Gold.Engine.FlatTables, Gold.Engine.Text, Gold.Engine.Token,
   Gold.Engine.Trace, Gold.Engine.Tokenizer, Gold.Engine.Lalr;
 
 type
@@ -29,9 +29,12 @@ type
     FStatus: TParseStatus;
     FToken: TToken;
     FLalrState: Integer;
+    FLalrStack: TIntArray;
     FOwnedText: TUtf16Text;
   public
-    constructor Create(AStatus: TParseStatus; AToken: TToken; ALalrState: Integer);
+    constructor Create(AStatus: TParseStatus; AToken: TToken; ALalrState: Integer); overload;
+    constructor Create(AStatus: TParseStatus; AToken: TToken; ALalrState: Integer;
+      const ALalrStack: TIntArray); overload;
     destructor Destroy; override;
     function IsAccepted: Boolean;
     { Root on Accept; offending token (or innermost unclosed "/*") on errors; may be nil. }
@@ -39,13 +42,18 @@ type
     property Status: TParseStatus read FStatus;
     { Only meaningful for psSyntaxError, otherwise -1. }
     property LalrState: Integer read FLalrState;
+    { Only for psSyntaxError: the LALR state stack (bottom to top) before the failing token caused any
+      reduction; see ExactExpectedSymbols. Empty otherwise. }
+    property LalrStack: TIntArray read FLalrStack;
   end;
 
   TParser = class
   private
     FGrammar: TGrammar;
+    FTables: TFlatTables;
   public
     constructor Create(AGrammar: TGrammar);
+    destructor Destroy; override;
     { AText must outlive the result. }
     function Parse(AText: TUtf16Text; const AOptions: TParseOptions): TParseResult;
     { Convenience: the result owns the text it created. }
@@ -69,6 +77,13 @@ begin
   FLalrState := ALalrState;
 end;
 
+constructor TParseResult.Create(AStatus: TParseStatus; AToken: TToken; ALalrState: Integer;
+  const ALalrStack: TIntArray);
+begin
+  Create(AStatus, AToken, ALalrState);
+  FLalrStack := ALalrStack;
+end;
+
 destructor TParseResult.Destroy;
 begin
   FToken.Free;
@@ -85,6 +100,13 @@ constructor TParser.Create(AGrammar: TGrammar);
 begin
   inherited Create;
   FGrammar := AGrammar;
+  FTables := TFlatTables.Create(AGrammar);
+end;
+
+destructor TParser.Destroy;
+begin
+  FTables.Free;
+  inherited;
 end;
 
 function TParser.ParseString(const AText: UnicodeString; const AOptions: TParseOptions): TParseResult;
@@ -129,8 +151,8 @@ begin
   if AText.Count = 0 then
     Exit(TParseResult.Create(psAccept, nil, -1));
 
-  Tokenizer := TDfaTokenizer.Create(FGrammar, AText);
-  Machine := TLalrMachine.Create(FGrammar, AOptions.TrimReductions, AOptions.Trace);
+  Tokenizer := TDfaTokenizer.Create(FTables, AText);
+  Machine := TLalrMachine.Create(FTables, AOptions.TrimReductions, AOptions.Trace);
   Comments := TList<TToken>.Create;
   try
     while True do
@@ -207,7 +229,7 @@ begin
 
       case Machine.Feed(Token) of
         lrSyntaxError:
-          Exit(TParseResult.Create(psSyntaxError, Token, Machine.State));
+          Exit(TParseResult.Create(psSyntaxError, Token, Machine.State, Machine.ErrorStack));
         lrAccept:
           begin
             Token.Free;

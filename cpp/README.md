@@ -68,3 +68,9 @@ Engine fix made for this sample: `Token`'s destructor now frees the tree iterati
 
 ## Diagnostics
 Compiler-style error messages (expected tokens, source line, caret): `kessels::gold::format_error(grammar, result, text, source_name)` and `expected_symbols(grammar, lalr_state)` (`include/kessels/gold/diagnostics.hpp`, `src/diagnostics.cpp`). Format and rules: `docs/DIAGNOSTICS.md`.
+
+## Performance
+The parser compiles the grammar into flat lookup tables once (`FlatTables`); share one per grammar when using the tokenizer or LALR machine directly. See `docs/PERFORMANCE.md` and run `cpp/bench/run.sh`.
+
+## Exact expected lists
+`format_error` lists exactly the terminals that can follow: `exact_expected_symbols(grammar, result.lalr_stack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.

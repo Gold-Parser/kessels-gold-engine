@@ -8,10 +8,15 @@ unit Gold.Engine.Diagnostics;
 interface
 
 uses
-  Gold.Engine.Types, Gold.Engine.Grammar, Gold.Engine.Text, Gold.Engine.Token, Gold.Engine.Parser;
+  Gold.Engine.Types, Gold.Engine.Grammar, Gold.Engine.Text, Gold.Engine.Token, Gold.Engine.Lalr, Gold.Engine.Parser;
 
 { Terminals the LALR state accepts, ascending by index with EOF last. }
 function ExpectedSymbols(AGrammar: TGrammar; ALalrState: Integer): TIntArray;
+
+{ Terminals that really are acceptable next, ascending by index with EOF last. Each terminal is dry-run on a
+  copy of the state stack as it was before the failing token triggered its reductions, so LALR lookahead
+  merging cannot add or hide entries. }
+function ExactExpectedSymbols(AGrammar: TGrammar; const ALalrStack: TIntArray): TIntArray;
 
 { Multi-line message (lines separated by #10) for a failed parse; '' when the parse was accepted. }
 function FormatError(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;
@@ -46,6 +51,26 @@ begin
   for J := High(AItems) downto I + 1 do
     AItems[J] := AItems[J - 1];
   AItems[I] := AValue;
+end;
+
+function ExactExpectedSymbols(AGrammar: TGrammar; const ALalrStack: TIntArray): TIntArray;
+var
+  Kind: TSymbolKind;
+  I, State: Integer;
+begin
+  Result := nil;
+  if System.Length(ALalrStack) = 0 then
+    Exit;
+  for State in ALalrStack do
+    if (State < 0) or (State >= System.Length(AGrammar.LalrStates)) then
+      Exit;
+  for Kind in [skTerminal, skEof] do
+    for I := 0 to High(AGrammar.Symbols) do
+      if (AGrammar.Symbols[I].Kind = Kind) and TLalrMachine.Accepts(AGrammar, ALalrStack, I) then
+      begin
+        SetLength(Result, System.Length(Result) + 1);
+        Result[High(Result)] := I;
+      end;
 end;
 
 function ExpectedSymbols(AGrammar: TGrammar; ALalrState: Integer): TIntArray;
@@ -261,7 +286,10 @@ begin
   case AResult.Status of
     psSyntaxError:
       begin
-        Expected := ExpectedSymbols(AGrammar, AResult.LalrState);
+        if System.Length(AResult.LalrStack) > 0 then
+          Expected := ExactExpectedSymbols(AGrammar, AResult.LalrStack)
+        else
+          Expected := ExpectedSymbols(AGrammar, AResult.LalrState);
         SetLength(Names, System.Length(Expected));
         for I := 0 to High(Expected) do
           Names[I] := SymbolName(AGrammar, Expected[I]);

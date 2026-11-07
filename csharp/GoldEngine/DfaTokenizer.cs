@@ -4,13 +4,19 @@ namespace Kessels.Gold.Engine;
 /// <summary>Longest-match DFA scanner (C: RetrieveToken / ReadString) that also tracks line and column.</summary>
 public sealed class DfaTokenizer
 {
-    private readonly Grammar _grammar;
+    private readonly FlatTables _tables;
     private readonly Utf16Text _text;
     private int _position;
 
+    /// <summary>Compiles the flat tables itself; prefer the overload below when scanning many texts.</summary>
     public DfaTokenizer(Grammar grammar, Utf16Text text)
+        : this(new FlatTables(grammar), text)
     {
-        _grammar = grammar;
+    }
+
+    public DfaTokenizer(FlatTables tables, Utf16Text text)
+    {
+        _tables = tables;
         _text = text;
     }
 
@@ -29,36 +35,38 @@ public sealed class DfaTokenizer
             return Token.Terminal(Grammar.EofSymbol, null, startLine, startColumn);
         }
 
-        var states = _grammar.DfaStates;
-        int dfa = _grammar.InitialDfaState;
+        int dfa = _tables.InitialDfaState;
         int scanned = 0;
         int acceptDfa = -1;
         int acceptLength = 0;
         while (_position + scanned < span.Length)
         {
-            var current = states[dfa];
-            if (current.IsAccepting)
+            if (_tables.DfaAccept(dfa) >= 0)
             {
                 acceptDfa = dfa;
                 acceptLength = scanned;
             }
-            var edge = current.FindEdge(span[_position + scanned]);
-            if (edge is null)
+
+            int next = _tables.DfaNext(dfa, span[_position + scanned]);
+            if (next < 0)
             {
                 break;
             }
-            dfa = edge.TargetState;
+
+            dfa = next;
             scanned++;
         }
 
-        if (states[dfa].IsAccepting)
+        if (_tables.DfaAccept(dfa) >= 0)
         {
-            return Read(states[dfa].AcceptSymbol, scanned, startLine, startColumn);
+            return Read(_tables.DfaAccept(dfa), scanned, startLine, startColumn);
         }
+
         if (acceptDfa >= 0)
         {
-            return Read(states[acceptDfa].AcceptSymbol, acceptLength, startLine, startColumn);
+            return Read(_tables.DfaAccept(acceptDfa), acceptLength, startLine, startColumn);
         }
+
         return Read(Grammar.ErrorSymbol, 1, startLine, startColumn);
     }
 

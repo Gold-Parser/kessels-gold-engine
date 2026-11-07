@@ -1,4 +1,5 @@
 // Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006
+export { FlatTables } from './FlatTables.js';
 export { SymbolKind, ActionKind, ParseStatus, LalrResult, EOF_SYMBOL, ERROR_SYMBOL } from './enums.js';
 export { CharSet } from './CharSet.js';
 export { GrammarSymbol } from './Symbol.js';
@@ -15,4 +16,4 @@ export { ParseTrace, ConsoleTrace } from './ParseTrace.js';
 export { DfaTokenizer } from './DfaTokenizer.js';
 export { LalrMachine } from './LalrMachine.js';
 export { Parser } from './Parser.js';
-export { expectedSymbols, formatError } from './diagnostics.js';
+export { exactExpectedSymbols, expectedSymbols, formatError } from './diagnostics.js';

@@ -38,6 +38,35 @@ public final class Diagnostics {
         return java.util.stream.Stream.concat(terminals.stream(), eof.stream()).mapToInt(Integer::intValue).toArray();
     }
 
+    /**
+     * Terminals that really are acceptable next, ascending by index with EOF last. Each terminal is dry-run
+     * on a copy of the state stack as it was before the failing token triggered its reductions, so LALR
+     * lookahead merging cannot add or hide entries.
+     */
+    public static int[] exactExpectedSymbols(Grammar grammar, int[] lalrStack) {
+        if (lalrStack.length == 0) {
+            return new int[0];
+        }
+        for (int state : lalrStack) {
+            if (state < 0 || state >= grammar.lalrStates().length) {
+                return new int[0];
+            }
+        }
+        java.util.List<Integer> terminals = new ArrayList<>();
+        java.util.List<Integer> eof = new ArrayList<>();
+        for (int symbol = 0; symbol < grammar.symbols().length; symbol++) {
+            SymbolKind kind = grammar.kindOf(symbol);
+            if (kind == SymbolKind.TERMINAL) {
+                terminals.add(symbol);
+            } else if (kind == SymbolKind.EOF) {
+                eof.add(symbol);
+            }
+        }
+        terminals.addAll(eof);
+        return terminals.stream().filter(s -> LalrMachine.accepts(grammar, lalrStack, s))
+                .mapToInt(Integer::intValue).toArray();
+    }
+
     /** Multi-line message for a failed parse, {@code null} when the parse was accepted. */
     public static String formatError(Grammar grammar, ParseResult result, Utf16Text text, String sourceName) {
         ParseStatus status = result.status();
@@ -56,7 +85,10 @@ public final class Diagnostics {
             case SYNTAX_ERROR -> {
                 String found = shown != null ? shown : "end of input";
                 List<String> names = new ArrayList<>();
-                for (int symbol : expectedSymbols(grammar, result.lalrState())) {
+                int[] expected = result.lalrStack().length > 0
+                        ? exactExpectedSymbols(grammar, result.lalrStack())
+                        : expectedSymbols(grammar, result.lalrState());
+                for (int symbol : expected) {
                     names.add(symbolName(grammar, symbol));
                 }
                 message = names.isEmpty() ? "unexpected " + found : "expected " + list(names) + ", found " + found;

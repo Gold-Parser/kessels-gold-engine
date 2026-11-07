@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use crate::enums::{ActionKind, ParseStatus, SymbolKind};
 use crate::grammar::Grammar;
+use crate::lalr::LalrMachine;
 use crate::parser::ParseResult;
 use crate::text::Utf16Text;
 
@@ -36,6 +37,20 @@ pub fn expected_symbols(grammar: &Grammar, lalr_state: usize) -> Vec<usize> {
     terminals.into_iter().chain(eof).collect()
 }
 
+/// Terminals that really are acceptable next, ascending by index with EOF last. Each terminal is dry-run on
+/// a copy of the state stack as it was before the failing token triggered its reductions, so LALR lookahead
+/// merging cannot add or hide entries.
+pub fn exact_expected_symbols(grammar: &Grammar, lalr_stack: &[usize]) -> Vec<usize> {
+    if lalr_stack.is_empty() || lalr_stack.iter().any(|&s| s >= grammar.lalr_states.len()) {
+        return Vec::new();
+    }
+    let of_kind = |kind: SymbolKind| (0..grammar.symbols.len()).filter(move |&i| grammar.symbols[i].kind == kind);
+    of_kind(SymbolKind::Terminal)
+        .chain(of_kind(SymbolKind::Eof))
+        .filter(|&s| LalrMachine::accepts(grammar, lalr_stack, s))
+        .collect()
+}
+
 /// Multi-line message for a failed parse, `None` when the parse was accepted.
 pub fn format_error(grammar: &Grammar, result: &ParseResult<'_>, text: &Utf16Text, source_name: &str) -> Option<String> {
     let status = result.status;
@@ -51,10 +66,12 @@ pub fn format_error(grammar: &Grammar, result: &ParseResult<'_>, text: &Utf16Tex
     let (message, label) = match status {
         ParseStatus::SyntaxError => {
             let found = shown.clone().unwrap_or_else(|| "end of input".to_string());
-            let names: Vec<String> = result
-                .lalr_state
-                .map(|state| expected_symbols(grammar, state))
-                .unwrap_or_default()
+            let expected = if result.lalr_stack.is_empty() {
+                result.lalr_state.map(|state| expected_symbols(grammar, state)).unwrap_or_default()
+            } else {
+                exact_expected_symbols(grammar, &result.lalr_stack)
+            };
+            let names: Vec<String> = expected
                 .into_iter()
                 .map(|s| symbol_name(grammar, s))
                 .collect();

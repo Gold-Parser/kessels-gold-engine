@@ -9,6 +9,7 @@ import struct
 
 from .enums import ActionKind, ParseStatus, SymbolKind
 from .grammar import Grammar
+from .lalr import LalrMachine
 from .parser import ParseResult
 from .text import Utf16Text
 
@@ -32,6 +33,18 @@ def expected_symbols(grammar: Grammar, lalr_state: int) -> list[int]:
     return ordered
 
 
+def exact_expected_symbols(grammar: Grammar, lalr_stack: "tuple[int, ...] | list[int]") -> list[int]:
+    """Terminals that really are acceptable next, ascending by index with EOF last.
+
+    Each terminal is dry-run on a copy of the state stack as it was before the failing token
+    triggered its reductions, so LALR lookahead merging cannot add or hide entries."""
+    if not lalr_stack or not all(0 <= s < len(grammar.lalr_states) for s in lalr_stack):
+        return []
+    terminals = [i for i, sym in enumerate(grammar.symbols) if sym.kind is SymbolKind.TERMINAL]
+    terminals += [i for i, sym in enumerate(grammar.symbols) if sym.kind is SymbolKind.EOF]
+    return [s for s in terminals if LalrMachine.accepts(grammar, lalr_stack, s)]
+
+
 def format_error(grammar: Grammar, result: ParseResult, text: Utf16Text, source_name: str = "<input>") -> str | None:
     """Multi-line message for a failed parse, ``None`` when the parse was accepted."""
     status, token = result.status, result.token
@@ -43,7 +56,9 @@ def format_error(grammar: Grammar, result: ParseResult, text: Utf16Text, source_
     shown = _quote(data) if data is not None else None
     if status is ParseStatus.SYNTAX_ERROR:
         found = shown if shown is not None else "end of input"
-        names = [_name(grammar, s) for s in expected_symbols(grammar, result.lalr_state)]
+        expected = (exact_expected_symbols(grammar, result.lalr_stack) if result.lalr_stack
+                    else expected_symbols(grammar, result.lalr_state))
+        names = [_name(grammar, s) for s in expected]
         if names:
             message = f"expected {_list(names)}, found {found}"
         else:

@@ -12,7 +12,8 @@ uses
 {$ELSE}
   System.SysUtils,
 {$ENDIF}
-  Gold.Engine.Types, Gold.Engine.Grammar, Gold.Engine.Token, Gold.Engine.Trace;
+  Gold.Engine.Types, Gold.Engine.Grammar, Gold.Engine.FlatTables, Gold.Engine.Token,
+  Gold.Engine.Trace;
 
 type
   TLalrResult = (lrShift, lrGoto, lrAccept, lrSyntaxError);
@@ -26,23 +27,42 @@ type
   TLalrMachine = class
   private
     FGrammar: TGrammar;
+    FTables: TFlatTables;
+    FOwnedTables: TFlatTables; { set when built from a plain grammar }
     FTrimReductions: Boolean;
     FTrace: IParseTrace;
     FState: Integer;
     FStack: array of TStackEntry;
     FCount: Integer;
+    { Journal for exact error reporting: while one token is fed, every pop below the stack height that
+      existed when Feed started is remembered (FLow = lowest height reached). }
+    FStartState: Integer;
+    FLow: Integer;
+    FJournal: TIntArray;
+    FJournalCount: Integer;
     procedure Emit(const AFormat: string; const AArgs: array of const);
     procedure Push(AToken: TToken; APreviousState: Integer);
     function Pop: TStackEntry;
-    function FindAction(AState, ASymbol: Integer; out AAction: TLalrAction): Boolean;
     function StepNonTerminal(AToken: TToken; APreviousState: Integer): Boolean;
     function Reduce(AInput: TToken; ARuleIndex: Integer): Boolean;
     function SymbolName(AIndex: Integer): UnicodeString;
   public
-    constructor Create(AGrammar: TGrammar; ATrimReductions: Boolean; const ATrace: IParseTrace);
+    { ATables is compiled once per grammar and must outlive the machine. }
+    constructor Create(ATables: TFlatTables; ATrimReductions: Boolean;
+      const ATrace: IParseTrace); overload;
+    { Compiles (and owns) its own tables; prefer sharing one TFlatTables. }
+    constructor Create(AGrammar: TGrammar; ATrimReductions: Boolean;
+      const ATrace: IParseTrace); overload;
     destructor Destroy; override;
     { Ownership of AInput moves to the machine on Shift/Goto only. }
     function Feed(AInput: TToken): TLalrResult;
+    { LALR state stack (bottom to top, ending with the current state) as it was when the last Feed started,
+      i.e. before that token triggered any reductions. }
+    function ErrorStack: TIntArray;
+    { Dry run: would terminal ASymbol be accepted from this state stack? Works on a copy of AStates
+      (bottom to top); only states are needed, no tokens. }
+    class function Accepts(AGrammar: TGrammar; const AStates: TIntArray;
+      ASymbol: Integer): Boolean; static;
     { Removes and returns the top token (nil if the stack is empty). }
     function DetachTop: TToken;
     property State: Integer read FState;
@@ -50,14 +70,23 @@ type
 
 implementation
 
-constructor TLalrMachine.Create(AGrammar: TGrammar; ATrimReductions: Boolean;
+constructor TLalrMachine.Create(ATables: TFlatTables; ATrimReductions: Boolean;
   const ATrace: IParseTrace);
 begin
   inherited Create;
-  FGrammar := AGrammar;
+  FTables := ATables;
+  FGrammar := ATables.Grammar;
   FTrimReductions := ATrimReductions;
   FTrace := ATrace;
-  FState := AGrammar.InitialLalrState;
+  FState := FGrammar.InitialLalrState;
+  FStartState := FState;
+end;
+
+constructor TLalrMachine.Create(AGrammar: TGrammar; ATrimReductions: Boolean;
+  const ATrace: IParseTrace);
+begin
+  Create(TFlatTables.Create(AGrammar), ATrimReductions, ATrace);
+  FOwnedTables := FTables;
 end;
 
 destructor TLalrMachine.Destroy;
@@ -66,6 +95,7 @@ var
 begin
   for I := 0 to FCount - 1 do
     FStack[I].Token.Free;
+  FOwnedTables.Free;
   inherited;
 end;
 
@@ -91,9 +121,81 @@ end;
 
 function TLalrMachine.Pop: TStackEntry;
 begin
+  if (FCount > 0) and (FCount <= FLow) then
+  begin
+    FLow := FCount - 1;
+    if FJournalCount = System.Length(FJournal) then
+      SetLength(FJournal, FJournalCount * 2 + 16);
+    FJournal[FJournalCount] := FStack[FCount - 1].State;
+    Inc(FJournalCount);
+  end;
   Dec(FCount);
   Result := FStack[FCount];
   FStack[FCount].Token := nil;
+end;
+
+function TLalrMachine.ErrorStack: TIntArray;
+var
+  I, N: Integer;
+begin
+  SetLength(Result, FLow + FJournalCount + 1);
+  N := 0;
+  for I := 0 to FLow - 1 do
+  begin
+    Result[N] := FStack[I].State;
+    Inc(N);
+  end;
+  for I := FJournalCount - 1 downto 0 do
+  begin
+    Result[N] := FJournal[I];
+    Inc(N);
+  end;
+  Result[N] := FStartState;
+end;
+
+class function TLalrMachine.Accepts(AGrammar: TGrammar; const AStates: TIntArray;
+  ASymbol: Integer): Boolean;
+var
+  Stack: TIntArray;
+  Size, Guard, Count: Integer;
+  Action, GoTo_: TLalrAction;
+
+  function Find(AState, ASym: Integer; out AAction: TLalrAction): Boolean;
+  var
+    A: TLalrAction;
+  begin
+    for A in AGrammar.LalrStates[AState].Actions do
+      if A.Entry = ASym then
+      begin
+        AAction := A;
+        Exit(True);
+      end;
+    Result := False;
+  end;
+
+begin
+  Result := False;
+  Stack := Copy(AStates);
+  Size := System.Length(Stack);
+  for Guard := 1 to 10000 do { guards against cyclic (malformed) tables }
+  begin
+    if not Find(Stack[Size - 1], ASymbol, Action) then
+      Exit;
+    if Action.Kind <> akReduce then
+      Exit(True); { shift or accept }
+    Count := System.Length(AGrammar.Rules[Action.Target].Symbols);
+    if Size <= Count then
+      Exit;
+    Dec(Size, Count);
+    if not Find(Stack[Size - 1], AGrammar.Rules[Action.Target].Head, GoTo_) then
+      Exit;
+    if (GoTo_.Kind <> akShift) and (GoTo_.Kind <> akGoto) then
+      Exit;
+    if Size = System.Length(Stack) then
+      SetLength(Stack, Size * 2);
+    Stack[Size] := GoTo_.Target;
+    Inc(Size);
+  end;
 end;
 
 function TLalrMachine.DetachTop: TToken;
@@ -104,36 +206,25 @@ begin
     Result := Pop.Token;
 end;
 
-function TLalrMachine.FindAction(AState, ASymbol: Integer; out AAction: TLalrAction): Boolean;
-var
-  Actions: TLalrActionArray;
-  I: Integer;
-begin
-  Actions := FGrammar.LalrStates[AState].Actions;
-  for I := 0 to High(Actions) do
-    if Actions[I].Entry = ASymbol then
-    begin
-      AAction := Actions[I];
-      Exit(True);
-    end;
-  Result := False;
-end;
-
 { Feeds a non-terminal (reduction result) to the machine: it must be a goto. }
 function TLalrMachine.StepNonTerminal(AToken: TToken; APreviousState: Integer): Boolean;
 var
-  Action: TLalrAction;
+  Cell, Kind, Target: Integer;
 begin
   Result := False;
-  if not FindAction(FState, AToken.Symbol, Action) then
+  Cell := FTables.LalrCell(FState, AToken.Symbol);
+  if Cell = 0 then
     Exit;
-  if Action.Kind = akGoto then
-    Emit('LALR Goto: Lalr=%d', [Action.Target])
-  else if Action.Kind = akShift then
-    Emit('LALR Shift: Lalr=%d', [Action.Target])
-  else
+  Kind := Cell and 7;
+  Target := Cell shr 3;
+  if (Kind <> Ord(akGoto)) and (Kind <> Ord(akShift)) then
     Exit;
-  FState := Action.Target;
+  if FTrace <> nil then
+    if Kind = Ord(akGoto) then
+      Emit('LALR Goto: Lalr=%d', [Target])
+    else
+      Emit('LALR Shift: Lalr=%d', [Target]);
+  FState := Target;
   Push(AToken, APreviousState);
   Result := True;
 end;
@@ -148,13 +239,15 @@ begin
   Result := False;
   Rule := FGrammar.Rules[ARuleIndex];
   N := System.Length(Rule.Symbols);
-  Emit('LALR Reduce: Lalr=%d TargetRule=%s[%d] ==> %s',
-    [FState, SymbolName(Rule.Head), Rule.Head, Rule.Description]);
+  if FTrace <> nil then
+    Emit('LALR Reduce: Lalr=%d TargetRule=%s[%d] ==> %s',
+      [FState, SymbolName(Rule.Head), Rule.Head, Rule.Description]);
 
   if FTrimReductions and (N = 1) and
     (FGrammar.Symbols[Rule.Symbols[0]].Kind = skNonTerminal) then
   begin
-    Emit('LALR TrimReduction.', []);
+    if FTrace <> nil then
+      Emit('LALR TrimReduction.', []);
     if FCount = 0 then
       Exit;
     Entry := Pop;
@@ -175,7 +268,9 @@ begin
       if FCount = 0 then
         Exit; { corrupt tables: stack underflow }
       Entry := Pop;
-      if Entry.Token.Data.HasData then
+      if FTrace = nil then
+        { tracing off: build no strings }
+      else if Entry.Token.Data.HasData then
         Emit('  + Symbol=%s[%d] RuleSymbol=%s[%d] Value=''%s'' Lalr=%d',
           [SymbolName(Entry.Token.Symbol), Entry.Token.Symbol,
            SymbolName(Rule.Symbols[I - 1]), Rule.Symbols[I - 1],
@@ -189,12 +284,14 @@ begin
       Reduction.InsertChild(0, Entry.Token);
       FState := Entry.State;
     end;
-    Emit('Calling Lalr 1: Lalr=%d Symbol=%s[%d]', [FState, SymbolName(Rule.Head), Rule.Head]);
+    if FTrace <> nil then
+      Emit('Calling Lalr 1: Lalr=%d Symbol=%s[%d]', [FState, SymbolName(Rule.Head), Rule.Head]);
     if not StepNonTerminal(Reduction, FState) then
       Exit;
     Reduction := nil; { now owned by the stack }
-    Emit('Calling Lalr 2: Lalr=%d Symbol=%s[%d]',
-      [FState, SymbolName(AInput.Symbol), AInput.Symbol]);
+    if FTrace <> nil then
+      Emit('Calling Lalr 2: Lalr=%d Symbol=%s[%d]',
+        [FState, SymbolName(AInput.Symbol), AInput.Symbol]);
     Result := True;
   finally
     Reduction.Free;
@@ -203,43 +300,49 @@ end;
 
 function TLalrMachine.Feed(AInput: TToken): TLalrResult;
 var
-  Action: TLalrAction;
-  Previous: Integer;
+  Cell, Kind, Target, Previous: Integer;
 begin
+  FStartState := FState;
+  FLow := FCount;
+  FJournalCount := 0;
   while True do
   begin
-    if not FindAction(FState, AInput.Symbol, Action) then
+    Cell := FTables.LalrCell(FState, AInput.Symbol);
+    if Cell = 0 then
     begin
-      Emit('LALR Syntax error: symbol %d not found in LALR table %d.', [AInput.Symbol, FState]);
+      if FTrace <> nil then
+        Emit('LALR Syntax error: symbol %d not found in LALR table %d.', [AInput.Symbol, FState]);
       Exit(lrSyntaxError);
     end;
-    case Action.Kind of
-      akAccept:
-        begin
-          Emit('LALR Accept: Target=%d', [Action.Target]);
-          Exit(lrAccept);
-        end;
-      akShift, akGoto:
-        begin
-          Previous := FState;
-          FState := Action.Target;
-          if Action.Kind = akShift then
-          begin
-            Emit('LALR Shift: Lalr=%d', [FState]);
-            Result := lrShift;
-          end
-          else
-          begin
-            Emit('LALR Goto: Lalr=%d', [FState]);
-            Result := lrGoto;
-          end;
-          Push(AInput, Previous);
-          Exit;
-        end;
-      akReduce:
-        if not Reduce(AInput, Action.Target) then
-          Exit(lrSyntaxError);
+    Kind := Cell and 7;
+    Target := Cell shr 3;
+    if Kind = Ord(akAccept) then
+    begin
+      if FTrace <> nil then
+        Emit('LALR Accept: Target=%d', [Target]);
+      Exit(lrAccept);
     end;
+    if (Kind = Ord(akShift)) or (Kind = Ord(akGoto)) then
+    begin
+      Previous := FState;
+      FState := Target;
+      if Kind = Ord(akShift) then
+      begin
+        if FTrace <> nil then
+          Emit('LALR Shift: Lalr=%d', [FState]);
+        Result := lrShift;
+      end
+      else
+      begin
+        if FTrace <> nil then
+          Emit('LALR Goto: Lalr=%d', [FState]);
+        Result := lrGoto;
+      end;
+      Push(AInput, Previous);
+      Exit;
+    end;
+    if not Reduce(AInput, Target) then
+      Exit(lrSyntaxError);
   end;
 end;
 

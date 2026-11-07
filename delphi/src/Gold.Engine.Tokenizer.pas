@@ -7,19 +7,24 @@ unit Gold.Engine.Tokenizer;
 interface
 
 uses
-  Gold.Engine.Types, Gold.Engine.Grammar, Gold.Engine.Text;
+  Gold.Engine.Types, Gold.Engine.Grammar, Gold.Engine.FlatTables, Gold.Engine.Text;
 
 type
   TDfaTokenizer = class
   private
-    FGrammar: TGrammar;
+    FTables: TFlatTables;
+    FOwnedTables: TFlatTables; { set when built from a plain grammar }
     FText: TUtf16Text;
     FPos: Integer;
     FLine: Integer;
     FColumn: Integer;
     function Read(ACount: Integer): TTextSlice;
   public
-    constructor Create(AGrammar: TGrammar; AText: TUtf16Text);
+    { ATables is compiled once per grammar and must outlive the tokenizer. }
+    constructor Create(ATables: TFlatTables; AText: TUtf16Text); overload;
+    { Compiles (and owns) its own tables; prefer sharing one TFlatTables. }
+    constructor Create(AGrammar: TGrammar; AText: TUtf16Text); overload;
+    destructor Destroy; override;
     { Longest-match scan. EOF yields symbol 0 and no data; an unmatched
       character yields the Error symbol (1) with one code unit. }
     procedure NextToken(out ASymbol: Integer; out AData: TTextSlice);
@@ -30,14 +35,26 @@ type
 
 implementation
 
-constructor TDfaTokenizer.Create(AGrammar: TGrammar; AText: TUtf16Text);
+constructor TDfaTokenizer.Create(ATables: TFlatTables; AText: TUtf16Text);
 begin
   inherited Create;
-  FGrammar := AGrammar;
+  FTables := ATables;
   FText := AText;
   FPos := 0;
   FLine := 1;
   FColumn := 1;
+end;
+
+constructor TDfaTokenizer.Create(AGrammar: TGrammar; AText: TUtf16Text);
+begin
+  Create(TFlatTables.Create(AGrammar), AText);
+  FOwnedTables := FTables;
+end;
+
+destructor TDfaTokenizer.Destroy;
+begin
+  FOwnedTables.Free;
+  inherited;
 end;
 
 function TDfaTokenizer.Read(ACount: Integer): TTextSlice;
@@ -67,11 +84,8 @@ end;
 
 procedure TDfaTokenizer.NextToken(out ASymbol: Integer; out AData: TTextSlice);
 var
-  States: TDfaStateArray;
-  Edges: TDfaEdgeArray;
-  Dfa, Len, AcceptDfa, AcceptLen, I, Size: Integer;
-  Ch: WideChar;
-  Found: Boolean;
+  Tables: TFlatTables;
+  Dfa, Len, AcceptDfa, AcceptLen, Target, Size: Integer;
 begin
   Size := FText.Count;
   if FPos >= Size then
@@ -80,40 +94,32 @@ begin
     AData := TTextSlice.None;
     Exit;
   end;
-  States := FGrammar.DfaStates;
-  Dfa := FGrammar.InitialDfaState;
+  Tables := FTables;
+  Dfa := Tables.Grammar.InitialDfaState;
   Len := 0;
   AcceptDfa := -1;
   AcceptLen := 0;
   while FPos + Len < Size do
   begin
-    if States[Dfa].AcceptSymbol >= 0 then
+    if Tables.DfaAccept(Dfa) >= 0 then
     begin
       AcceptDfa := Dfa;
       AcceptLen := Len;
     end;
-    Ch := FText.At(FPos + Len);
-    Edges := States[Dfa].Edges;
-    Found := False;
-    for I := 0 to High(Edges) do
-      if CharSetContains(Edges[I].CharacterSet, Ch) then
-      begin
-        Found := True;
-        Break;
-      end;
-    if not Found then
+    Target := Tables.DfaNext(Dfa, FText.At(FPos + Len));
+    if Target < 0 then
       Break;
-    Dfa := Edges[I].TargetState;
+    Dfa := Target;
     Inc(Len);
   end;
-  if States[Dfa].AcceptSymbol >= 0 then
+  if Tables.DfaAccept(Dfa) >= 0 then
   begin
-    ASymbol := States[Dfa].AcceptSymbol;
+    ASymbol := Tables.DfaAccept(Dfa);
     AData := Read(Len);
   end
   else if AcceptDfa >= 0 then
   begin
-    ASymbol := States[AcceptDfa].AcceptSymbol;
+    ASymbol := Tables.DfaAccept(AcceptDfa);
     AData := Read(AcceptLen);
   end
   else

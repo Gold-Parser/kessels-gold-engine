@@ -1,6 +1,7 @@
 //! Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006.
 
-use crate::grammar::{Grammar, EOF_SYMBOL, ERROR_SYMBOL};
+use crate::flat_tables::FlatTables;
+use crate::grammar::{EOF_SYMBOL, ERROR_SYMBOL};
 use crate::text::Utf16Text;
 
 const CR: u16 = b'\r' as u16;
@@ -8,7 +9,7 @@ const LF: u16 = b'\n' as u16;
 
 /// Longest-match DFA scanner (C: `RetrieveToken()` / `ReadString()`).
 pub struct DfaTokenizer<'g, 'a> {
-    grammar: &'g Grammar,
+    tables: &'g FlatTables<'g>,
     input: &'a [u16],
     pos: usize,
     line: usize,
@@ -16,9 +17,9 @@ pub struct DfaTokenizer<'g, 'a> {
 }
 
 impl<'g, 'a> DfaTokenizer<'g, 'a> {
-    pub fn new(grammar: &'g Grammar, text: &'a Utf16Text) -> Self {
+    pub fn new(tables: &'g FlatTables<'g>, text: &'a Utf16Text) -> Self {
         Self {
-            grammar,
+            tables,
             input: text.units(),
             pos: 0,
             line: 1,
@@ -41,25 +42,23 @@ impl<'g, 'a> DfaTokenizer<'g, 'a> {
         if self.pos >= input.len() {
             return (EOF_SYMBOL, None);
         }
-        let states = &self.grammar.dfa_states;
-        let mut dfa = self.grammar.initial_dfa_state;
+        let tables = self.tables;
+        let mut dfa = tables.grammar().initial_dfa_state;
         let mut length = 0;
         let mut accepted: Option<(usize, usize)> = None;
         while self.pos + length < input.len() {
-            let state = &states[dfa];
-            if let Some(symbol) = state.accept_symbol {
+            if let Some(symbol) = tables.dfa_accept(dfa) {
                 accepted = Some((symbol, length));
             }
-            let unit = input[self.pos + length];
-            match state.edges.iter().find(|e| e.character_set.contains(unit)) {
-                Some(edge) => {
-                    dfa = edge.target_state;
+            match tables.dfa_next(dfa, input[self.pos + length]) {
+                Some(next) => {
+                    dfa = next;
                     length += 1;
                 }
                 None => break,
             }
         }
-        if let Some(symbol) = states[dfa].accept_symbol {
+        if let Some(symbol) = tables.dfa_accept(dfa) {
             return (symbol, Some(self.read(length)));
         }
         if let Some((symbol, accepted_length)) = accepted {

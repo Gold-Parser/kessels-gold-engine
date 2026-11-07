@@ -9,9 +9,13 @@ module GoldEngine
 
     attr_reader :line, :column
 
-    def initialize(grammar, text)
-      @states = grammar.dfa_states
-      @initial = grammar.initial_dfa_state
+    # +tables+ is a FlatTables (compiled once per grammar) or a plain Grammar (compiled here).
+    def initialize(tables, text)
+      tables = FlatTables.new(tables) unless tables.is_a?(FlatTables)
+      @tables = tables
+      @accept = tables.dfa_accept
+      @ascii = tables.dfa_ascii
+      @initial = tables.grammar.initial_dfa_state
       @text = text
       @units = text.units
       @length = text.length
@@ -29,21 +33,21 @@ module GoldEngine
       accept_dfa = -1
       accept_len = 0
       while @pos + run < @length
-        state = @states[dfa]
-        if state.accept_symbol >= 0
+        if @accept[dfa] >= 0
           accept_dfa = dfa
           accept_len = run
         end
-        target = find_target(state, @units[@pos + run])
-        break if target.nil?
+        unit = @units[@pos + run]
+        target = unit < 256 ? @ascii[(dfa * 256) + unit] : @tables.dfa_next(dfa, unit)
+        break if target.negative?
 
         dfa = target
         run += 1
       end
 
-      accept_symbol = @states[dfa].accept_symbol
+      accept_symbol = @accept[dfa]
       return [accept_symbol, read(run)] if accept_symbol >= 0
-      return [@states[accept_dfa].accept_symbol, read(accept_len)] if accept_dfa >= 0
+      return [@accept[accept_dfa], read(accept_len)] if accept_dfa >= 0
 
       [ERROR_SYMBOL, read(1)]
     end
@@ -60,13 +64,6 @@ module GoldEngine
     end
 
     private
-
-    def find_target(state, unit)
-      state.edges.each do |edge|
-        return edge.target_state if edge.character_set.contain?(unit)
-      end
-      nil
-    end
 
     def read(count)
       start = @pos

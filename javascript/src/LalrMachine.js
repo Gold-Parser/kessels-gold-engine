@@ -2,25 +2,78 @@
 import { ActionKind, LalrResult, SymbolKind } from './enums.js';
 import { Token } from './Token.js';
 
+function findAction(grammar, state, symbol) {
+  for (const action of grammar.lalrStates[state].actions) if (action.entry === symbol) return action;
+  return null;
+}
+
 /** LALR(1) action-table walker with its parse stack (iterative form of ParseToken()). */
 export class LalrMachine {
   #grammar;
   #trim;
+  #tables;
   #trace;
   #state;
   /** @type {{token: Token, state: number}[]} */
   #stack = [];
+  // Journal for exact error reporting: while one token is fed, every pop below the stack height that
+  // existed when feed() started is remembered (#low = lowest height reached).
+  #startState;
+  #low = 0;
+  /** @type {number[]} */
+  #journal = [];
 
   /**
+   * @param {import('./FlatTables.js').FlatTables} tables compiled lookup tables of the grammar
    * @param {import('./Grammar.js').Grammar} grammar
    * @param {boolean} trimReductions
    * @param {{write(line: string): void}|null} trace
    */
-  constructor(grammar, trimReductions, trace) {
+  constructor(tables, grammar, trimReductions, trace) {
+    this.#tables = tables;
     this.#grammar = grammar;
     this.#trim = trimReductions;
     this.#trace = trace;
     this.#state = grammar.initialLalrState;
+    this.#startState = this.#state;
+  }
+
+  /**
+   * LALR state stack (bottom to top, ending with the current state) as it was when the last feed()
+   * started, i.e. before that token triggered any reductions.
+   * @returns {number[]}
+   */
+  errorStack() {
+    const states = [];
+    for (let i = 0; i < this.#low; i++) states.push(this.#stack[i].state);
+    for (let i = this.#journal.length - 1; i >= 0; i--) states.push(this.#journal[i]);
+    states.push(this.#startState);
+    return states;
+  }
+
+  /**
+   * Dry run: would terminal `symbol` be accepted from this state stack? Works on a copy of `states`
+   * (bottom to top); only states are needed, no tokens.
+   * @param {import('./Grammar.js').Grammar} grammar
+   * @param {readonly number[]} states
+   * @param {number} symbol
+   * @returns {boolean}
+   */
+  static accepts(grammar, states, symbol) {
+    const stack = [...states];
+    for (let guard = 0; guard < 10000; guard++) { // guards against cyclic (malformed) tables
+      const action = findAction(grammar, stack[stack.length - 1], symbol);
+      if (action === null) return false;
+      if (action.kind !== ActionKind.Reduce) return true; // shift or accept
+      const rule = grammar.rules[action.target];
+      const count = rule.symbols.length;
+      if (stack.length <= count) return false;
+      stack.length -= count;
+      const go = findAction(grammar, stack[stack.length - 1], rule.head);
+      if (go === null || (go.kind !== ActionKind.Shift && go.kind !== ActionKind.Goto)) return false;
+      stack.push(go.target);
+    }
+    return false;
   }
 
   get state() {
@@ -36,23 +89,28 @@ export class LalrMachine {
   feed(input) {
     const grammar = this.#grammar;
     const trace = this.#trace;
+    this.#startState = this.#state;
+    this.#low = this.#stack.length;
+    if (this.#journal.length !== 0) this.#journal.length = 0;
     for (;;) {
-      const action = this.#find(input.symbol);
-      if (action === null) {
+      const cell = this.#tables.lalrCell(this.#state, input.symbol);
+      if (cell === 0) {
         trace?.write(`LALR Syntax error: symbol ${input.symbol} not found in LALR table ${this.#state}.`);
         return LalrResult.SyntaxError;
       }
-      switch (action.kind) {
+      const kind = cell & 7;
+      const target = cell >> 3;
+      switch (kind) {
         case ActionKind.Accept:
-          trace?.write(`LALR Accept: Target=${action.target}`);
+          trace?.write(`LALR Accept: Target=${target}`);
           return LalrResult.Accept;
         case ActionKind.Shift:
         case ActionKind.Goto:
-          return this.#step(input, action);
+          return this.#step(input, target, kind === ActionKind.Shift);
         default:
           break;
       }
-      const rule = grammar.rules[action.target];
+      const rule = grammar.rules[target];
       const head = grammar.symbols[rule.head].name;
       trace?.write(`LALR Reduce: Lalr=${this.#state} TargetRule=${head}[${rule.head}] ==> ${rule.description}`);
 
@@ -71,7 +129,7 @@ export class LalrMachine {
       }
 
       const count = rule.symbols.length;
-      const reduction = new Token(action.target, new Array(count), rule.head, null, input.line, input.column);
+      const reduction = new Token(target, new Array(count), rule.head, null, input.line, input.column);
       for (let i = count; i > 0; i--) {
         const popped = this.#pop();
         if (popped === null) return LalrResult.SyntaxError;
@@ -90,21 +148,20 @@ export class LalrMachine {
     }
   }
 
-  #find(symbol) {
-    const actions = this.#grammar.lalrStates[this.#state].actions;
-    for (let i = 0; i < actions.length; i++) if (actions[i].entry === symbol) return actions[i];
-    return null;
-  }
-
   #pop() {
-    return this.#stack.pop() ?? null;
+    const height = this.#stack.length;
+    if (height === 0) return null;
+    if (height <= this.#low) {
+      this.#low = height - 1;
+      this.#journal.push(this.#stack[height - 1].state);
+    }
+    return this.#stack.pop();
   }
 
   /** Executes a Shift/Goto action for `token` and pushes it with the previous state. */
-  #step(token, action) {
+  #step(token, target, shift) {
     const previous = this.#state;
-    this.#state = action.target;
-    const shift = action.kind === ActionKind.Shift;
+    this.#state = target;
     this.#trace?.write(`LALR ${shift ? 'Shift' : 'Goto'}: Lalr=${this.#state}`);
     this.#stack.push({ token, state: previous });
     return shift ? LalrResult.Shift : LalrResult.Goto;
@@ -112,11 +169,10 @@ export class LalrMachine {
 
   /** Goto for a freshly reduced (or trimmed) non-terminal; anything else means corrupt tables. */
   #stepNonTerminal(token) {
-    const action = this.#find(token.symbol);
-    if (action === null || (action.kind !== ActionKind.Goto && action.kind !== ActionKind.Shift)) {
-      return LalrResult.SyntaxError;
-    }
-    return this.#step(token, action);
+    const cell = this.#tables.lalrCell(this.#state, token.symbol);
+    const kind = cell & 7;
+    if (cell === 0 || (kind !== ActionKind.Goto && kind !== ActionKind.Shift)) return LalrResult.SyntaxError;
+    return this.#step(token, cell >> 3, kind === ActionKind.Shift);
   }
 
   #tracePop(token, ruleSymbol, state) {

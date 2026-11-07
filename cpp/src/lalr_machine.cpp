@@ -7,7 +7,53 @@ namespace kessels::gold {
 
 using detail::trace_line;
 
+std::vector<int> LalrMachine::error_stack() const {
+    std::vector<int> states;
+    states.reserve(low_ + journal_.size() + 1);
+    for (std::size_t i = 0; i < low_; ++i) states.push_back(stack_[i].state_before_shift);
+    states.insert(states.end(), journal_.rbegin(), journal_.rend());
+    states.push_back(start_state_);
+    return states;
+}
+
+namespace {
+const LalrAction* find_action(const Grammar& grammar, int state, int symbol) {
+    for (const LalrAction& action : grammar.lalr_states[static_cast<std::size_t>(state)].actions) {
+        if (action.entry == symbol) return &action;
+    }
+    return nullptr;
+}
+}  // namespace
+
+bool LalrMachine::accepts(const Grammar& grammar, const std::vector<int>& states, int symbol) {
+    std::vector<int> stack = states;
+    for (int guard = 0; guard < 10000; ++guard) {  // guards against cyclic (malformed) tables
+        const LalrAction* action = find_action(grammar, stack.back(), symbol);
+        if (action == nullptr) return false;
+        if (action->kind != ActionKind::Reduce) return true;  // shift or accept
+        const Rule& rule = grammar.rules[static_cast<std::size_t>(action->target)];
+        const std::size_t count = rule.symbols.size();
+        if (stack.size() <= count) return false;
+        stack.resize(stack.size() - count);
+        const LalrAction* go = find_action(grammar, stack.back(), rule.head);
+        if (go == nullptr || (go->kind != ActionKind::Shift && go->kind != ActionKind::Goto)) return false;
+        stack.push_back(go->target);
+    }
+    return false;
+}
+
+/// Remembers the state of the entry about to be popped when it lies below the lowest height reached so far.
+void LalrMachine::journal_pop() {
+    if (stack_.size() <= low_) {
+        low_ = stack_.size() - 1;
+        journal_.push_back(stack_.back().state_before_shift);
+    }
+}
+
 FeedResult LalrMachine::feed(std::unique_ptr<Token>& input) {
+    start_state_ = state_;
+    low_ = stack_.size();
+    journal_.clear();
     const auto name_of = [this](int symbol) -> std::u16string_view {
         return grammar_.symbols[static_cast<std::size_t>(symbol)].name;
     };
@@ -52,6 +98,7 @@ bool LalrMachine::reduce(int rule_index, const Token& input) {
         grammar_.symbols[static_cast<std::size_t>(rule.symbols[0])].kind == SymbolKind::NonTerminal) {
         trace_line(trace_, u"LALR TrimReduction.");
         if (stack_.empty()) return false;
+        journal_pop();
         StackEntry top = std::move(stack_.back());
         stack_.pop_back();
         state_ = top.state_before_shift;
@@ -68,6 +115,7 @@ bool LalrMachine::reduce(int rule_index, const Token& input) {
     reduction->children.resize(count);
 
     for (std::size_t i = count; i > 0; --i) {
+        journal_pop();
         StackEntry entry = std::move(stack_.back());
         stack_.pop_back();
         const Token& popped = *entry.token;

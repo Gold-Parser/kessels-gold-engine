@@ -3,6 +3,7 @@
 use std::io;
 use std::path::Path;
 
+use crate::flat_tables::FlatTables;
 use crate::enums::{ParseStatus, SymbolKind};
 use crate::grammar::Grammar;
 use crate::lalr::{Fed, LalrMachine};
@@ -40,6 +41,9 @@ pub struct ParseResult<'a> {
     pub token: Option<Token<'a>>,
     /// LALR state at the time of a `SyntaxError`, otherwise `None` (C: -1).
     pub lalr_state: Option<usize>,
+    /// For a `SyntaxError`: the LALR state stack, bottom to top, before the failing token caused any
+    /// reduction (see `expected_symbols_exact`); empty otherwise.
+    pub lalr_stack: Vec<usize>,
 }
 
 impl ParseResult<'_> {
@@ -52,6 +56,7 @@ impl ParseResult<'_> {
             status,
             token,
             lalr_state: None,
+            lalr_stack: Vec::new(),
         }
     }
 }
@@ -59,11 +64,12 @@ impl ParseResult<'_> {
 /// The driver loop (C: `Parse()`); stateless between calls.
 pub struct Parser<'g> {
     grammar: &'g Grammar,
+    tables: FlatTables<'g>,
 }
 
 impl<'g> Parser<'g> {
     pub fn new(grammar: &'g Grammar) -> Self {
-        Self { grammar }
+        Self { grammar, tables: FlatTables::new(grammar) }
     }
 
     /// The grammar this parser was built with.
@@ -78,8 +84,8 @@ impl<'g> Parser<'g> {
         }
         let grammar = self.grammar;
         let mut tracer = Tracer::new(options.trace);
-        let mut tokenizer = DfaTokenizer::new(grammar, text);
-        let mut machine = LalrMachine::new(grammar, options.trim_reductions);
+        let mut tokenizer = DfaTokenizer::new(&self.tables, text);
+        let mut machine = LalrMachine::new(&self.tables, options.trim_reductions);
         let mut comment_starts: Vec<Token<'a>> = Vec::new();
 
         loop {
@@ -145,6 +151,7 @@ impl<'g> Parser<'g> {
                 Fed::SyntaxError(offending) => {
                     let mut result = ParseResult::new(ParseStatus::SyntaxError, Some(offending));
                     result.lalr_state = Some(machine.state());
+                    result.lalr_stack = machine.error_stack();
                     return result;
                 }
             }

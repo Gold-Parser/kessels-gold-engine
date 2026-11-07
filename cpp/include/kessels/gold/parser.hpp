@@ -26,6 +26,9 @@ struct ParseResult {
     std::unique_ptr<Token> token;
     int lalr_state{-1};  ///< Only meaningful for SyntaxError.
     TextPtr text;
+    /// SyntaxError only: the LALR state stack (bottom to top) before the failing token caused any reduction;
+    /// see exact_expected_symbols(). Empty otherwise.
+    std::vector<int> lalr_stack;
 
     [[nodiscard]] bool is_accepted() const noexcept { return status == ParseStatus::Accept; }
 };

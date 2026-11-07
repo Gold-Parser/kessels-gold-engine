@@ -7,12 +7,51 @@ module GoldEngine
   class LalrMachine
     attr_reader :state
 
-    def initialize(grammar, trim_reductions: false, trace: nil)
-      @grammar = grammar
+    def initialize(tables, trim_reductions: false, trace: nil)
+      tables = FlatTables.new(tables) unless tables.is_a?(FlatTables)
+      @tables = tables
+      @grammar = grammar = tables.grammar
       @trim = trim_reductions
       @trace = trace
       @state = grammar.initial_lalr_state
       @stack = [] # pairs [token, state before shift]
+      # Journal for exact error reporting: while one token is fed, every pop below the stack height that
+      # existed when #feed started is remembered (@low = lowest height reached).
+      @start_state = @state
+      @low = 0
+      @journal = []
+    end
+
+    # LALR state stack (bottom to top, ending with the current state) as it was when the last #feed started,
+    # i.e. before that token triggered any reductions.
+    def error_stack
+      (@stack.first(@low).map(&:last) + @journal.reverse + [@start_state]).freeze
+    end
+
+    # Dry run: would terminal +symbol+ be accepted from this state stack? Works on a copy of +states+
+    # (bottom to top); only states are needed, no tokens.
+    def self.accepts?(grammar, states, symbol)
+      stack = states.dup
+      10_000.times do
+        action = find_action(grammar, stack.last, symbol)
+        return false if action.nil?
+        return true unless action.kind == ActionKind::REDUCE
+
+        rule = grammar.rules[action.target]
+        count = rule.symbols.size
+        return false if stack.size <= count
+
+        stack.pop(count)
+        goto = find_action(grammar, stack.last, rule.head)
+        return false if goto.nil? || ![ActionKind::SHIFT, ActionKind::GOTO].include?(goto.kind)
+
+        stack << goto.target
+      end
+      false
+    end
+
+    def self.find_action(grammar, state, symbol)
+      grammar.lalr_states[state].actions.find { |a| a.entry == symbol }
     end
 
     def top_token
@@ -20,45 +59,54 @@ module GoldEngine
     end
 
     def feed(token)
+      @start_state = @state
+      @low = @stack.size
+      @journal.clear unless @journal.empty?
       loop do
-        action = find_action(token.symbol)
-        if action.nil?
+        cell = @tables.lalr_cell(@state, token.symbol)
+        if cell.zero?
           @trace&.write("LALR Syntax error: symbol #{token.symbol} not found in LALR table #{@state}.")
           return :syntax_error
         end
-        case action.kind
+        kind = cell & 7
+        target = cell >> 3
+        case kind
         when ActionKind::ACCEPT
-          @trace&.write("LALR Accept: Target=#{action.target}")
+          @trace&.write("LALR Accept: Target=#{target}")
           return :accept
         when ActionKind::SHIFT, ActionKind::GOTO
-          advance(token, action)
-          return action.kind == ActionKind::SHIFT ? :shift : :goto
+          advance(token, target, kind == ActionKind::SHIFT)
+          return kind == ActionKind::SHIFT ? :shift : :goto
         else
-          return :syntax_error unless reduce(action.target, token)
+          return :syntax_error unless reduce(target, token)
         end
       end
     end
 
     private
 
-    def find_action(symbol)
-      @grammar.lalr_states[@state].actions.each { |a| return a if a.entry == symbol }
-      nil
-    end
-
-    def advance(token, action)
+    def advance(token, target, shift)
       previous = @state
-      @state = action.target
-      @trace&.write("LALR #{action.kind == ActionKind::SHIFT ? 'Shift' : 'Goto'}: Lalr=#{@state}")
+      @state = target
+      @trace&.write("LALR #{shift ? 'Shift' : 'Goto'}: Lalr=#{@state}") if @trace
       @stack << [token, previous]
     end
 
     def step_non_terminal(token)
-      action = find_action(token.symbol)
-      return false unless action && [ActionKind::SHIFT, ActionKind::GOTO].include?(action.kind)
+      cell = @tables.lalr_cell(@state, token.symbol)
+      kind = cell & 7
+      return false unless kind == ActionKind::SHIFT || kind == ActionKind::GOTO
 
-      advance(token, action)
+      advance(token, cell >> 3, kind == ActionKind::SHIFT)
       true
+    end
+
+    # Remembers the state of the entry about to be popped when it lies below the lowest height reached so far.
+    def journal_pop
+      return if @stack.size > @low
+
+      @low = @stack.size - 1
+      @journal << @stack.last[1]
     end
 
     def label(symbol)
@@ -67,13 +115,14 @@ module GoldEngine
 
     def reduce(rule_index, lookahead)
       rule = @grammar.rules[rule_index]
-      @trace&.write("LALR Reduce: Lalr=#{@state} TargetRule=#{label(rule.head)} ==> #{rule.description}")
+      @trace&.write("LALR Reduce: Lalr=#{@state} TargetRule=#{label(rule.head)} ==> #{rule.description}") if @trace
 
       count = rule.symbols.size
       if @trim && count == 1 && @grammar.symbols[rule.symbols[0]].kind == SymbolKind::NON_TERMINAL
         @trace&.write('LALR TrimReduction.')
         return false if @stack.empty?
 
+        journal_pop
         top, top_state = @stack.pop
         @state = top_state
         top.symbol = rule.head
@@ -86,6 +135,7 @@ module GoldEngine
                             line: lookahead.line, column: lookahead.column,
                             children: Array.new(count))
       count.downto(1) do |i|
+        journal_pop
         popped, popped_state = @stack.pop
         trace_pop(popped, rule.symbols[i - 1], popped_state) if @trace
         reduction.children[i - 1] = popped
@@ -94,10 +144,10 @@ module GoldEngine
         reduction.column = popped.column
       end
 
-      @trace&.write("Calling Lalr 1: Lalr=#{@state} Symbol=#{label(rule.head)}")
+      @trace&.write("Calling Lalr 1: Lalr=#{@state} Symbol=#{label(rule.head)}") if @trace
       return false unless step_non_terminal(reduction)
 
-      @trace&.write("Calling Lalr 2: Lalr=#{@state} Symbol=#{label(lookahead.symbol)}")
+      @trace&.write("Calling Lalr 2: Lalr=#{@state} Symbol=#{label(lookahead.symbol)}") if @trace
       true
     end
 

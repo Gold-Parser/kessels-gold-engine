@@ -6,6 +6,7 @@ Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006.
 from __future__ import annotations
 
 from .enums import EOF_SYMBOL, ERROR_SYMBOL
+from .flat_tables import FlatTables
 from .grammar import Grammar
 from .text import Utf16Text
 
@@ -16,11 +17,13 @@ _LF = 10
 class DfaTokenizer:
     """Longest-match scanner that also tracks line and column."""
 
-    __slots__ = ("_states", "_initial", "_text", "_units", "_length", "_pos", "line", "column")
+    __slots__ = ("_tables", "_initial", "_text", "_units", "_length", "_pos", "line", "column")
 
-    def __init__(self, grammar: Grammar, text: Utf16Text) -> None:
-        self._states = grammar.dfa_states
-        self._initial = grammar.initial_dfa_state
+    def __init__(self, tables: "FlatTables | Grammar", text: Utf16Text) -> None:
+        if not isinstance(tables, FlatTables):
+            tables = FlatTables(tables)
+        self._tables = tables
+        self._initial = tables.grammar.initial_dfa_state
         self._text = text
         self._units = text.units
         self._length = len(text)
@@ -30,7 +33,9 @@ class DfaTokenizer:
 
     def next_token(self) -> tuple[int, memoryview | None]:
         """Return ``(symbol, data)``; EOF is ``(0, None)``."""
-        pos, length, units, states = self._pos, self._length, self._units, self._states
+        pos, length, units = self._pos, self._length, self._units
+        tables = self._tables
+        accept, ascii_rows = tables.dfa_accept, tables.dfa_ascii
         if pos >= length:
             return EOF_SYMBOL, None
 
@@ -39,24 +44,21 @@ class DfaTokenizer:
         accept_dfa = -1
         accept_len = 0
         while pos + run < length:
-            state = states[dfa]
-            if state.accept_symbol >= 0:
+            if accept[dfa] >= 0:
                 accept_dfa = dfa
                 accept_len = run
             unit = units[pos + run]
-            for edge in state.edges:
-                if edge.character_set.contains(unit):
-                    dfa = edge.target_state
-                    break
-            else:
+            target = ascii_rows[dfa * 256 + unit] if unit < 256 else tables.dfa_next(dfa, unit)
+            if target < 0:
                 break
+            dfa = target
             run += 1
 
-        accept_symbol = states[dfa].accept_symbol
+        accept_symbol = accept[dfa]
         if accept_symbol >= 0:
             return accept_symbol, self._read(run)
         if accept_dfa >= 0:
-            return states[accept_dfa].accept_symbol, self._read(accept_len)
+            return accept[accept_dfa], self._read(accept_len)
         return ERROR_SYMBOL, self._read(1)
 
     def skip_line_comment(self) -> None:

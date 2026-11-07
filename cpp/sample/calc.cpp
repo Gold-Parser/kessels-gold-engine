@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "calc_grammar.hpp"
+#include "kessels/gold/diagnostics.hpp"
 #include "kessels/gold/parser.hpp"
 #include "kessels/gold/utf16_text.hpp"
 
@@ -162,14 +163,10 @@ std::string quoted(const Grammar& grammar, int symbol) {
     return name == "Number" ? name : "'" + name + "'";
 }
 
-/// "expected Number, '-' or '('" built from the terminals the failing LALR state accepts.
-std::string expected_list(const Grammar& grammar, int lalr_state) {
+/// "expected Number, '-' or '('" built from the terminals that can really follow (dry run on the parse stack).
+std::string expected_list(const Grammar& grammar, const std::vector<int>& lalr_stack) {
     std::vector<std::string> names;
-    for (const auto& action : grammar.lalr_states[static_cast<std::size_t>(lalr_state)].actions) {
-        if (grammar.symbols[static_cast<std::size_t>(action.entry)].kind != SymbolKind::NonTerminal) {
-            names.push_back(quoted(grammar, action.entry));
-        }
-    }
+    for (const int symbol : exact_expected_symbols(grammar, lalr_stack)) names.push_back(quoted(grammar, symbol));
     std::string text = "expected ";
     for (std::size_t i = 0; i < names.size(); ++i) {
         text += i == 0 ? "" : (i + 1 == names.size() ? " or " : ", ");
@@ -204,7 +201,7 @@ Outcome interpret(const Grammar& grammar, const ParseResult& result) {
             const Token& t = *result.token;
             const std::string found = quoted(grammar, t.symbol);
             out.message = "syntax error at " + position(t) + ": unexpected " + found + ", " +
-                          expected_list(grammar, result.lalr_state);
+                          expected_list(grammar, result.lalr_stack);
             return out;
         }
         default:

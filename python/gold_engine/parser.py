@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .enums import ParseStatus, SymbolKind
+from .flat_tables import FlatTables
 from .grammar import Grammar
 from .lalr import LalrMachine, LalrResult
 from .text import Utf16Text
@@ -22,6 +23,8 @@ class ParseResult:
     """``token`` is the root on accept, otherwise the offending token (may be None).
 
     ``lalr_state`` is only meaningful for ``SYNTAX_ERROR`` (else -1).
+    ``lalr_stack`` (SYNTAX_ERROR only) is the LALR state stack, bottom to top, before the failing
+    token caused any reduction; see :func:`gold_engine.diagnostics.exact_expected_symbols`.
     ``text`` keeps the input alive so zero-copy token views stay valid.
     """
 
@@ -29,6 +32,7 @@ class ParseResult:
     token: Token | None = None
     lalr_state: int = -1
     text: Utf16Text | None = None
+    lalr_stack: tuple[int, ...] = ()
 
     @property
     def is_accepted(self) -> bool:
@@ -46,6 +50,7 @@ class Parser:
 
     def __init__(self, grammar: Grammar, options: ParserOptions | None = None) -> None:
         self._grammar = grammar
+        self._tables = FlatTables(grammar)
         self._options = options or ParserOptions()
 
     def parse_string(self, source: str) -> ParseResult:
@@ -60,8 +65,8 @@ class Parser:
 
         grammar, trace = self._grammar, self._options.trace
         symbols = grammar.symbols
-        tokenizer = DfaTokenizer(grammar, text)
-        machine = LalrMachine(grammar, self._options.trim_reductions, trace)
+        tokenizer = DfaTokenizer(self._tables, text)
+        machine = LalrMachine(self._tables, self._options.trim_reductions, trace)
         comment_starts: list[Token] = []
 
         while True:
@@ -102,6 +107,6 @@ class Parser:
 
             outcome = machine.feed(token)
             if outcome is LalrResult.SYNTAX_ERROR:
-                return ParseResult(ParseStatus.SYNTAX_ERROR, token, machine.state, text)
+                return ParseResult(ParseStatus.SYNTAX_ERROR, token, machine.state, text, machine.error_stack())
             if outcome is LalrResult.ACCEPT:
                 return ParseResult(ParseStatus.ACCEPT, machine.top_token(), text=text)

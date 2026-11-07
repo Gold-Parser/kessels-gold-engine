@@ -38,3 +38,14 @@ impl<'a> Token<'a> {
         self.data.map(String::from_utf16_lossy)
     }
 }
+
+/// Frees the tree iteratively: the derived recursive drop would overflow the stack on very deep trees
+/// (for example a left-recursive chain of hundreds of thousands of terms).
+impl Drop for Token<'_> {
+    fn drop(&mut self) {
+        let mut pending = std::mem::take(&mut self.children);
+        while let Some(mut child) = pending.pop() {
+            pending.append(&mut child.children);
+        }
+    }
+}

@@ -35,3 +35,9 @@ See `docs/DESIGN.md` section 3-5: no NUL-terminator check, separate comment stac
 
 ## Diagnostics
 Compiler-style error messages (expected tokens, source line, caret): `gold_engine::format_error(&grammar, &result, &text, source_name)` and `expected_symbols(&grammar, lalr_state)` (`src/diagnostics.rs`). Format and rules: `docs/DIAGNOSTICS.md`.
+
+## Performance
+The parser compiles the grammar into flat lookup tables once (`FlatTables`); share one per grammar when using the tokenizer or LALR machine directly. See `docs/PERFORMANCE.md` and run `rust/bench/run.sh`.
+
+## Exact expected lists
+`format_error` lists exactly the terminals that can follow: `exact_expected_symbols(grammar, &result.lalr_stack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.

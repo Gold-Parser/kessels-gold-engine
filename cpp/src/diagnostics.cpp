@@ -1,5 +1,6 @@
 // Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006
 #include "kessels/gold/diagnostics.hpp"
+#include "kessels/gold/lalr_machine.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -140,6 +141,22 @@ std::vector<int> expected_symbols(const Grammar& grammar, int lalr_state) {
     return ordered;
 }
 
+std::vector<int> exact_expected_symbols(const Grammar& grammar, const std::vector<int>& lalr_stack) {
+    if (lalr_stack.empty()) return {};
+    for (const int state : lalr_stack) {
+        if (state < 0 || static_cast<std::size_t>(state) >= grammar.lalr_states.size()) return {};
+    }
+    std::vector<int> ordered;
+    for (const SymbolKind wanted : {SymbolKind::Terminal, SymbolKind::Eof}) {
+        for (std::size_t i = 0; i < grammar.symbols.size(); ++i) {
+            if (grammar.symbols[i].kind == wanted && LalrMachine::accepts(grammar, lalr_stack, static_cast<int>(i))) {
+                ordered.push_back(static_cast<int>(i));
+            }
+        }
+    }
+    return ordered;
+}
+
 std::optional<std::string> format_error(const Grammar& grammar, const ParseResult& result, const Utf16Text& text,
                                         std::string_view source_name) {
     if (result.status == ParseStatus::Accept) return std::nullopt;
@@ -153,7 +170,10 @@ std::optional<std::string> format_error(const Grammar& grammar, const ParseResul
     switch (result.status) {
         case ParseStatus::SyntaxError: {
             std::vector<std::string> names;
-            for (const int symbol : expected_symbols(grammar, result.lalr_state)) names.push_back(symbol_name(grammar, symbol));
+            const std::vector<int> expected = result.lalr_stack.empty()
+                                                  ? expected_symbols(grammar, result.lalr_state)
+                                                  : exact_expected_symbols(grammar, result.lalr_stack);
+            for (const int symbol : expected) names.push_back(symbol_name(grammar, symbol));
             message = names.empty() ? "unexpected " + found : "expected " + list(names) + ", found " + found;
             label = names.size() == 1 ? "expected " + names[0] + " here"
                     : has_data        ? "unexpected token"

@@ -18,14 +18,21 @@ The output is **byte-identical in all 11 languages** (the tests in `tools/diag/`
 | | |
 |---|---|
 | `format_error(grammar, result, text, source_name)` | message for a failed parse, `None`/null/empty when the parse was accepted |
-| `expected_symbols(grammar, lalr_state)` | the terminals that would have been accepted in an LALR state (used for `expected …`) |
+| `exact_expected_symbols(grammar, lalr_stack)` | the terminals that can really follow, found by dry-running every terminal on the parse stack (used for `expected …`) |
+| `expected_symbols(grammar, lalr_state)` | the older, cheaper list: the terminals one LALR state has actions for (kept as the fallback when `lalr_stack` is empty) |
+| `LalrMachine.accepts(grammar, states, symbol)` | the dry run itself: would `symbol` be accepted from this state stack? Works on a copy |
+| `ParseResult.lalr_stack` | for syntax errors: the LALR state stack (bottom to top) before the failing token caused any reduction |
 
 `text` is the `Utf16Text` that was parsed; `source_name` is shown after `-->`.
 
 ## How the information is obtained
-* **Expected tokens**: `ParseResult.LalrState` (set for syntax errors) indexes the LALR table; every action of that state whose
-  symbol is a terminal (or EOF) is something the parser could have accepted. Duplicates are removed, whitespace, comment and
-  error symbols are skipped, symbols are listed in index order with *end of input* last.
+* **Expected tokens**: while one token is fed, `LalrMachine` journals the state of every stack entry it pops below the
+  height the stack had when `feed` started. On a syntax error `error_stack()` rebuilds the stack *as it was before that
+  token caused any reduction* (surviving entries + journal in reverse + the starting state) and `ParseResult.lalr_stack`
+  carries it. `exact_expected_symbols` then dry-runs every terminal (and EOF) on a copy of those states: follow reduce
+  actions (pop *n* states, take the goto) until a shift or accept is reached (expected) or no action exists (not expected).
+  Whitespace, comment and error symbols are skipped; symbols are listed in index order with *end of input* last. Only
+  states are copied, never tokens, so the dry run costs nothing on a successful parse beyond one small push per pop.
 * **Position and extent**: the offending token's `line`, `column` (1-based UTF-16 units) and data length.
 * **Source line**: lines are re-found in the text with the engine's own rules (LF, CRLF and a lone CR end a line).
 
@@ -57,10 +64,12 @@ The generated interpreter skeletons (`templates/`) accept `--pretty` to use it; 
 original one-line messages of the C template.
 
 ## Limits
-* The expected list is what the LALR state *where the error was detected* accepts. LALR merges states with equal cores, so
-  the parser may perform a few reductions on a token that is really wrong before noticing, and the list can then differ from
-  the exact set at the original position (e.g. `(1 + 2` at end of input reports `+`, `-` or `)` but not `*`/`/`). This is
-  inherent to LALR tables (bison has the same behaviour); the position and the offending token are always exact.
+* The expected list is exact for the grammar's LALR tables. Before this change the list came from the state *where the error
+  was detected*, which is after the parser had performed the reductions that LALR lookahead merging allows on a token that is
+  really wrong; e.g. `(1 + 2` at end of input reported `+`, `-` or `)` but not `*`/`/`, and `1 2` wrongly listed `)`. The
+  dry run on the pre-reduction stack fixes both (`tools/diag/cases/{paren_eof,paren_two,mult_eof,unclosed,two_numbers}`).
+* Cost: one dry run per terminal, only when a message is built, with a linear action scan per step; fine for error paths,
+  not meant for per-keystroke use on huge grammars.
 * No "did you mean" suggestions and no fix-it hints beyond the single-expected-token label.
 * The comment-error and >6-expected paths are unit-tested only in the Python reference (`python/tests`); the other ports
   share the renderer line by line and are tested end to end on the Calc grammar.

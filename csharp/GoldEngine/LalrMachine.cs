@@ -10,16 +10,89 @@ public sealed class LalrMachine
     private readonly record struct StackEntry(Token Token, int StateBeforeShift);
 
     private readonly Grammar _grammar;
+    private readonly FlatTables _tables;
     private readonly bool _trimReductions;
     private readonly IParseTrace? _trace;
     private readonly List<StackEntry> _stack = new();
 
-    public LalrMachine(Grammar grammar, bool trimReductions, IParseTrace? trace)
+    // Journal for exact error reporting: while one token is fed, every pop below the stack height that
+    // existed when Feed() started is remembered (_low = lowest height reached).
+    private readonly List<int> _journal = new();
+    private int _startState;
+    private int _low;
+
+    public LalrMachine(FlatTables tables, Grammar grammar, bool trimReductions, IParseTrace? trace)
     {
+        _tables = tables;
         _grammar = grammar;
         _trimReductions = trimReductions;
         _trace = trace;
         State = grammar.InitialLalrState;
+        _startState = State;
+    }
+
+    /// <summary>
+    /// LALR state stack (bottom to top, ending with the current state) as it was when the last
+    /// <see cref="Feed"/> started, i.e. before that token triggered any reductions.
+    /// </summary>
+    public int[] ErrorStack()
+    {
+        var states = new List<int>(_low + _journal.Count + 1);
+        for (int i = 0; i < _low; i++)
+        {
+            states.Add(_stack[i].StateBeforeShift);
+        }
+        for (int i = _journal.Count - 1; i >= 0; i--)
+        {
+            states.Add(_journal[i]);
+        }
+        states.Add(_startState);
+        return [.. states];
+    }
+
+    /// <summary>
+    /// Dry run: would terminal <paramref name="symbol"/> be accepted from this state stack? Works on a copy of
+    /// <paramref name="states"/> (bottom to top); only states are needed, no tokens.
+    /// </summary>
+    public static bool Accepts(Grammar grammar, IReadOnlyList<int> states, int symbol)
+    {
+        var stack = new List<int>(states);
+        for (int guard = 0; guard < 10_000; guard++) // guards against cyclic (malformed) tables
+        {
+            LalrAction? action = grammar.LalrStates[stack[^1]].FindAction(symbol);
+            if (action is null)
+            {
+                return false;
+            }
+            if (action.Kind != ActionKind.Reduce)
+            {
+                return true; // shift or accept
+            }
+            var rule = grammar.Rules[action.Target];
+            int count = rule.Symbols.Count;
+            if (stack.Count <= count)
+            {
+                return false;
+            }
+            stack.RemoveRange(stack.Count - count, count);
+            LalrAction? go = grammar.LalrStates[stack[^1]].FindAction(rule.Head);
+            if (go is null || go.Kind is not (ActionKind.Shift or ActionKind.Goto))
+            {
+                return false;
+            }
+            stack.Add(go.Target);
+        }
+        return false;
+    }
+
+    /// <summary>Remembers the state of the entry about to be popped when it lies below the lowest height so far.</summary>
+    private void JournalPop()
+    {
+        if (_stack.Count <= _low)
+        {
+            _low = _stack.Count - 1;
+            _journal.Add(_stack[^1].StateBeforeShift);
+        }
     }
 
     public int State { get; private set; }
@@ -29,24 +102,30 @@ public sealed class LalrMachine
 
     public LalrStep Feed(Token input)
     {
+        _startState = State;
+        _low = _stack.Count;
+        _journal.Clear();
         while (true)
         {
-            var action = _grammar.LalrStates[State].FindAction(input.Symbol);
-            if (action is null)
+            int cell = _tables.LalrCell(State, input.Symbol);
+            if (cell == 0)
             {
-                Emit($"LALR Syntax error: symbol {input.Symbol} not found in LALR table {State}.");
+                _trace?.Write($"LALR Syntax error: symbol {input.Symbol} not found in LALR table {State}.");
                 return LalrStep.SyntaxError;
             }
-            switch (action.Kind)
+
+            int target = cell >> 3;
+            switch ((ActionKind)(cell & 7))
             {
                 case ActionKind.Accept:
-                    Emit($"LALR Accept: Target={action.Target}");
+                    _trace?.Write($"LALR Accept: Target={target}");
                     return LalrStep.Accept;
                 case ActionKind.Shift:
+                    return Advance(input, target, true);
                 case ActionKind.Goto:
-                    return Advance(input, action);
+                    return Advance(input, target, false);
                 case ActionKind.Reduce:
-                    if (!Reduce(input, action.Target))
+                    if (!Reduce(input, target))
                     {
                         return LalrStep.SyntaxError;
                     }
@@ -57,12 +136,11 @@ public sealed class LalrMachine
         }
     }
 
-    private LalrStep Advance(Token token, LalrAction action)
+    private LalrStep Advance(Token token, int target, bool shift)
     {
         int previous = State;
-        State = action.Target;
-        bool shift = action.Kind == ActionKind.Shift;
-        Emit($"{(shift ? "LALR Shift" : "LALR Goto")}: Lalr={State}");
+        State = target;
+        _trace?.Write($"{(shift ? "LALR Shift" : "LALR Goto")}: Lalr={State}");
         _stack.Add(new StackEntry(token, previous));
         return shift ? LalrStep.Shift : LalrStep.Goto;
     }
@@ -70,28 +148,30 @@ public sealed class LalrMachine
     /// <summary>Applies the goto for a non-terminal token; false when the tables have no such action.</summary>
     private bool StepNonTerminal(Token token)
     {
-        var action = _grammar.LalrStates[State].FindAction(token.Symbol);
-        if (action is null || action.Kind is not (ActionKind.Goto or ActionKind.Shift))
+        int cell = _tables.LalrCell(State, token.Symbol);
+        var kind = (ActionKind)(cell & 7);
+        if (cell == 0 || kind is not (ActionKind.Goto or ActionKind.Shift))
         {
             return false;
         }
-        Advance(token, action);
+        Advance(token, cell >> 3, kind == ActionKind.Shift);
         return true;
     }
 
     private bool Reduce(Token input, int ruleIndex)
     {
         var rule = _grammar.Rules[ruleIndex];
-        Emit($"LALR Reduce: Lalr={State} TargetRule={Describe(rule.Head)} ==> {rule.Description}");
+        _trace?.Write($"LALR Reduce: Lalr={State} TargetRule={Describe(rule.Head)} ==> {rule.Description}");
         var symbols = rule.Symbols;
 
         if (_trimReductions && symbols.Count == 1 && _grammar.KindOf(symbols[0]) == SymbolKind.NonTerminal)
         {
-            Emit("LALR TrimReduction.");
+            _trace?.Write("LALR TrimReduction.");
             if (_stack.Count == 0)
             {
                 return false;
             }
+            JournalPop();
             var top = _stack[^1];
             _stack.RemoveAt(_stack.Count - 1);
             State = top.StateBeforeShift;
@@ -107,6 +187,7 @@ public sealed class LalrMachine
         var reduction = Token.Reduction(ruleIndex, rule.Head, count, input.Line, input.Column);
         for (int i = count; i > 0; i--)
         {
+            JournalPop();
             var popped = _stack[^1];
             _stack.RemoveAt(_stack.Count - 1);
             TracePop(popped, symbols[i - 1]);
@@ -115,12 +196,12 @@ public sealed class LalrMachine
             reduction.Line = popped.Token.Line;
             reduction.Column = popped.Token.Column;
         }
-        Emit($"Calling Lalr 1: Lalr={State} Symbol={Describe(rule.Head)}");
+        _trace?.Write($"Calling Lalr 1: Lalr={State} Symbol={Describe(rule.Head)}");
         if (!StepNonTerminal(reduction))
         {
             return false;
         }
-        Emit($"Calling Lalr 2: Lalr={State} Symbol={Describe(input.Symbol)}");
+        _trace?.Write($"Calling Lalr 2: Lalr={State} Symbol={Describe(input.Symbol)}");
         return true;
     }
 
@@ -136,5 +217,5 @@ public sealed class LalrMachine
 
     private string Describe(int symbol) => $"{_grammar.NameOf(symbol)}[{symbol}]";
 
-    private void Emit(string line) => _trace?.Write(line);
+    
 }

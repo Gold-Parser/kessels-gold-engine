@@ -5,8 +5,13 @@ namespace Kessels.Gold.Engine;
 public sealed class Parser
 {
     private readonly Grammar _grammar;
+    private readonly FlatTables _tables;
 
-    public Parser(Grammar grammar) => _grammar = grammar;
+    public Parser(Grammar grammar)
+    {
+        _grammar = grammar;
+        _tables = new FlatTables(grammar);
+    }
 
     public ParseResult ParseString(string text, ParserOptions? options = null) =>
         Parse(Utf16Text.FromString(text), options);
@@ -23,8 +28,8 @@ public sealed class Parser
         }
 
         var trace = options.Trace;
-        var tokenizer = new DfaTokenizer(_grammar, text);
-        var machine = new LalrMachine(_grammar, options.TrimReductions, trace);
+        var tokenizer = new DfaTokenizer(_tables, text);
+        var machine = new LalrMachine(_tables, _grammar, options.TrimReductions, trace);
         var commentStarts = new List<Token>();
 
         while (true)
@@ -70,7 +75,7 @@ public sealed class Parser
             switch (machine.Feed(token))
             {
                 case LalrStep.SyntaxError:
-                    return new ParseResult(ParseStatus.SyntaxError, token, machine.State);
+                    return new ParseResult(ParseStatus.SyntaxError, token, machine.State, machine.ErrorStack());
                 case LalrStep.Accept:
                     return new ParseResult(ParseStatus.Accept, machine.Top);
             }

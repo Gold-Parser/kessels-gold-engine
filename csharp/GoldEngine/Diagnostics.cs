@@ -47,6 +47,36 @@ public static class Diagnostics
         return [.. terminals, .. eof];
     }
 
+    /// <summary>
+    /// Terminals that really are acceptable next, ascending by index with EOF last. Each terminal is dry-run on a
+    /// copy of the state stack as it was before the failing token triggered its reductions, so LALR lookahead
+    /// merging cannot add or hide entries.
+    /// </summary>
+    public static IReadOnlyList<int> ExactExpectedSymbols(Grammar grammar, IReadOnlyList<int> lalrStack)
+    {
+        if (lalrStack.Count == 0 || lalrStack.Any(s => s < 0 || s >= grammar.LalrStates.Count))
+        {
+            return [];
+        }
+
+        var terminals = new List<int>();
+        var eof = new List<int>();
+        for (int symbol = 0; symbol < grammar.Symbols.Count; symbol++)
+        {
+            SymbolKind kind = grammar.KindOf(symbol);
+            if (kind == SymbolKind.Terminal)
+            {
+                terminals.Add(symbol);
+            }
+            else if (kind == SymbolKind.Eof)
+            {
+                eof.Add(symbol);
+            }
+        }
+
+        return [.. terminals.Concat(eof).Where(s => LalrMachine.Accepts(grammar, lalrStack, s))];
+    }
+
     /// <summary>Multi-line message for a failed parse, null when the parse was accepted.</summary>
     public static string? FormatError(Grammar grammar, ParseResult result, Utf16Text text, string sourceName = "<input>")
     {
@@ -69,7 +99,10 @@ public static class Diagnostics
         {
             case ParseStatus.SyntaxError:
                 string found = shown ?? "end of input";
-                var names = ExpectedSymbols(grammar, result.LalrState).Select(s => SymbolName(grammar, s)).ToList();
+                var expected = result.LalrStack.Count > 0
+                    ? ExactExpectedSymbols(grammar, result.LalrStack)
+                    : ExpectedSymbols(grammar, result.LalrState);
+                var names = expected.Select(s => SymbolName(grammar, s)).ToList();
                 message = names.Count == 0 ? $"unexpected {found}" : $"expected {List(names)}, found {found}";
                 label = names.Count == 1 ? $"expected {names[0]} here" : shown is not null ? "unexpected token" : "unexpected end of input";
                 break;

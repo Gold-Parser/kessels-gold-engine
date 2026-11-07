@@ -78,3 +78,9 @@ state is returned in `TParseResult.LalrState` instead of overwriting `Token.Symb
 
 ## Diagnostics
 Compiler-style error messages (expected tokens, source line, caret): `FormatError(Grammar, Result, Text, SourceName)` and `ExpectedSymbols(Grammar, LalrState)` (unit `Gold.Engine.Diagnostics`). Format and rules: `docs/DIAGNOSTICS.md`.
+
+## Performance
+The parser compiles the grammar into flat lookup tables once (`FlatTables`); share one per grammar when using the tokenizer or LALR machine directly. See `docs/PERFORMANCE.md` and run `delphi/bench/run.sh`.
+
+## Exact expected lists
+`format_error` lists exactly the terminals that can follow: `ExactExpectedSymbols(Grammar, Result.LalrStack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.

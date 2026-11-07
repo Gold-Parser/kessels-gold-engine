@@ -7,18 +7,83 @@ public final class LalrMachine {
     public enum Result { SHIFT, GOTO, ACCEPT, SYNTAX_ERROR }
 
     private final Grammar grammar;
+    private final FlatTables tables;
     private final boolean trimReductions;
     private final ParseTrace trace;
     private int state;
     private Token[] tokens = new Token[64];
     private int[] statesBeforeShift = new int[64];
     private int depth;
+    // Journal for exact error reporting: while one token is fed, every pop below the stack height that
+    // existed when feed() started is remembered (low = lowest height reached).
+    private int startState;
+    private int low;
+    private int[] journal = new int[16];
+    private int journalSize;
 
-    public LalrMachine(Grammar grammar, boolean trimReductions, ParseTrace trace) {
+    public LalrMachine(FlatTables tables, Grammar grammar, boolean trimReductions, ParseTrace trace) {
+        this.tables = tables;
         this.grammar = grammar;
         this.trimReductions = trimReductions;
         this.trace = trace;
         this.state = grammar.initialLalrState();
+        this.startState = state;
+    }
+
+    /**
+     * LALR state stack (bottom to top, ending with the current state) as it was when the last
+     * {@link #feed(Token)} started, i.e. before that token triggered any reductions.
+     */
+    public int[] errorStack() {
+        int[] states = new int[low + journalSize + 1];
+        System.arraycopy(statesBeforeShift, 0, states, 0, low);
+        for (int i = 0; i < journalSize; i++) {
+            states[low + i] = journal[journalSize - 1 - i];
+        }
+        states[states.length - 1] = startState;
+        return states;
+    }
+
+    /**
+     * Dry run: would terminal {@code symbol} be accepted from this state stack? Works on a copy of
+     * {@code states} (bottom to top); only states are needed, no tokens.
+     */
+    public static boolean accepts(Grammar grammar, int[] states, int symbol) {
+        int[] stack = java.util.Arrays.copyOf(states, states.length + 16);
+        int size = states.length;
+        for (int guard = 0; guard < 10_000; guard++) { // guards against cyclic (malformed) tables
+            LalrAction action = findAction(grammar, stack[size - 1], symbol);
+            if (action == null) {
+                return false;
+            }
+            if (action.kind() != ActionKind.REDUCE) {
+                return true; // shift or accept
+            }
+            Rule rule = grammar.rules()[action.target()];
+            int count = rule.symbols().length;
+            if (size <= count) {
+                return false;
+            }
+            size -= count;
+            LalrAction go = findAction(grammar, stack[size - 1], rule.head());
+            if (go == null || (go.kind() != ActionKind.SHIFT && go.kind() != ActionKind.GOTO)) {
+                return false;
+            }
+            if (size == stack.length) {
+                stack = java.util.Arrays.copyOf(stack, size * 2);
+            }
+            stack[size++] = go.target();
+        }
+        return false;
+    }
+
+    private static LalrAction findAction(Grammar grammar, int state, int symbol) {
+        for (LalrAction action : grammar.lalrStates()[state].actions()) {
+            if (action.entry() == symbol) {
+                return action;
+            }
+        }
+        return null;
     }
 
     public int state() { return state; }
@@ -27,21 +92,30 @@ public final class LalrMachine {
     public Token top() { return depth == 0 ? null : tokens[depth - 1]; }
 
     public Result feed(Token input) {
+        startState = state;
+        low = depth;
+        journalSize = 0;
         while (true) {
-            LalrAction action = grammar.lalrStates()[state].findAction(input.symbol());
-            if (action == null) {
-                emit("LALR Syntax error: symbol " + input.symbol() + " not found in LALR table " + state + ".");
+            int cell = tables.lalrCell(state, input.symbol());
+            if (cell == 0) {
+                if (trace != null) {
+                    emit("LALR Syntax error: symbol " + input.symbol() + " not found in LALR table " + state + ".");
+                }
                 return Result.SYNTAX_ERROR;
             }
-            switch (action.kind()) {
-                case ACCEPT:
-                    emit("LALR Accept: Target=" + action.target());
+            int target = cell >> 3;
+            switch (cell & 7) {
+                case FlatTables.KIND_ACCEPT:
+                    if (trace != null) {
+                        emit("LALR Accept: Target=" + target);
+                    }
                     return Result.ACCEPT;
-                case SHIFT:
-                case GOTO:
-                    return advance(input, action);
-                case REDUCE:
-                    if (!reduce(input, action.target())) {
+                case FlatTables.KIND_SHIFT:
+                    return advance(input, target, true);
+                case FlatTables.KIND_GOTO:
+                    return advance(input, target, false);
+                case FlatTables.KIND_REDUCE:
+                    if (!reduce(input, target)) {
                         return Result.SYNTAX_ERROR;
                     }
                     break;
@@ -51,28 +125,32 @@ public final class LalrMachine {
         }
     }
 
-    private Result advance(Token token, LalrAction action) {
+    private Result advance(Token token, int target, boolean shift) {
         int previous = state;
-        state = action.target();
-        boolean shift = action.kind() == ActionKind.SHIFT;
-        emit((shift ? "LALR Shift: Lalr=" : "LALR Goto: Lalr=") + state);
+        state = target;
+        if (trace != null) {
+            emit((shift ? "LALR Shift: Lalr=" : "LALR Goto: Lalr=") + state);
+        }
         push(token, previous);
         return shift ? Result.SHIFT : Result.GOTO;
     }
 
     /** Applies the goto for a non-terminal token; false when the tables have no such action. */
     private boolean stepNonTerminal(Token token) {
-        LalrAction action = grammar.lalrStates()[state].findAction(token.symbol());
-        if (action == null || (action.kind() != ActionKind.GOTO && action.kind() != ActionKind.SHIFT)) {
+        int cell = tables.lalrCell(state, token.symbol());
+        int kind = cell & 7;
+        if (cell == 0 || (kind != FlatTables.KIND_GOTO && kind != FlatTables.KIND_SHIFT)) {
             return false;
         }
-        advance(token, action);
+        advance(token, cell >> 3, kind == FlatTables.KIND_SHIFT);
         return true;
     }
 
     private boolean reduce(Token input, int ruleIndex) {
         Rule rule = grammar.rules()[ruleIndex];
-        emit("LALR Reduce: Lalr=" + state + " TargetRule=" + describe(rule.head()) + " ==> " + rule.description());
+        if (trace != null) {
+            emit("LALR Reduce: Lalr=" + state + " TargetRule=" + describe(rule.head()) + " ==> " + rule.description());
+        }
         int[] symbols = rule.symbols();
 
         if (trimReductions && symbols.length == 1 && grammar.kindOf(symbols[0]) == SymbolKind.NON_TERMINAL) {
@@ -80,6 +158,7 @@ public final class LalrMachine {
             if (depth == 0) {
                 return false;
             }
+            journalPop();
             depth--;
             Token top = tokens[depth];
             tokens[depth] = null;
@@ -94,6 +173,7 @@ public final class LalrMachine {
         }
         Token reduction = Token.reduction(ruleIndex, rule.head(), count, input.line(), input.column());
         for (int i = count; i > 0; i--) {
+            journalPop();
             depth--;
             Token popped = tokens[depth];
             int poppedState = statesBeforeShift[depth];
@@ -103,11 +183,15 @@ public final class LalrMachine {
             state = poppedState;
             reduction.setPosition(popped.line(), popped.column());
         }
-        emit("Calling Lalr 1: Lalr=" + state + " Symbol=" + describe(rule.head()));
+        if (trace != null) {
+            emit("Calling Lalr 1: Lalr=" + state + " Symbol=" + describe(rule.head()));
+        }
         if (!stepNonTerminal(reduction)) {
             return false;
         }
-        emit("Calling Lalr 2: Lalr=" + state + " Symbol=" + describe(input.symbol()));
+        if (trace != null) {
+            emit("Calling Lalr 2: Lalr=" + state + " Symbol=" + describe(input.symbol()));
+        }
         return true;
     }
 
@@ -118,6 +202,17 @@ public final class LalrMachine {
         String value = popped.data() != null ? " Value='" + popped.data() + "'" : "";
         trace.write("  + Symbol=" + describe(popped.symbol()) + " RuleSymbol=" + describe(ruleSymbol)
                 + value + " Lalr=" + poppedState);
+    }
+
+    /** Remembers the state of the entry about to be popped when it lies below the lowest height so far. */
+    private void journalPop() {
+        if (depth <= low) {
+            low = depth - 1;
+            if (journalSize == journal.length) {
+                journal = java.util.Arrays.copyOf(journal, journalSize * 2);
+            }
+            journal[journalSize++] = statesBeforeShift[depth - 1];
+        }
     }
 
     private void push(Token token, int stateBeforeShift) {

@@ -23,15 +23,73 @@ type stackEntry struct {
 // LalrMachine walks the LALR table and keeps the parse stack.
 type LalrMachine struct {
 	grammar *Grammar
+	tables  *FlatTables
 	trim    bool
 	trace   ParseTrace
 	State   int
 	stack   []stackEntry
+
+	// Journal for exact error reporting: while one token is fed, every pop below the stack height that
+	// existed when Feed started is remembered (low = lowest height reached).
+	startState int
+	low        int
+	journal    []int
 }
 
 // NewLalrMachine creates a machine in the initial state.
-func NewLalrMachine(g *Grammar, trim bool, trace ParseTrace) *LalrMachine {
-	return &LalrMachine{grammar: g, trim: trim, trace: trace, State: g.InitialLalrState}
+func NewLalrMachine(tables *FlatTables, trim bool, trace ParseTrace) *LalrMachine {
+	g := tables.grammar
+	return &LalrMachine{grammar: g, tables: tables, trim: trim, trace: trace, State: g.InitialLalrState, startState: g.InitialLalrState}
+}
+
+// ErrorStack returns the LALR state stack (bottom to top, ending with the current state) as it was when the
+// last Feed started, i.e. before that token triggered any reductions.
+func (m *LalrMachine) ErrorStack() []int {
+	states := make([]int, 0, m.low+len(m.journal)+1)
+	for i := 0; i < m.low; i++ {
+		states = append(states, m.stack[i].state)
+	}
+	for i := len(m.journal) - 1; i >= 0; i-- {
+		states = append(states, m.journal[i])
+	}
+	return append(states, m.startState)
+}
+
+// Accepts is a dry run: would the terminal symbol be accepted from this state stack? It works on a copy of
+// states (bottom to top); only states are needed, no tokens.
+func Accepts(g *Grammar, states []int, symbol int) bool {
+	find := func(state, symbol int) (LalrAction, bool) {
+		for _, a := range g.LalrStates[state].Actions {
+			if a.Entry == symbol {
+				return a, true
+			}
+		}
+		return LalrAction{}, false
+	}
+	stack := append([]int(nil), states...)
+	for guard := 0; guard < 10000; guard++ { // guards against cyclic (malformed) tables
+		action, ok := find(stack[len(stack)-1], symbol)
+		if !ok {
+			return false
+		}
+		if action.Kind != ActionReduce {
+			return true // shift or accept
+		}
+		if action.Target < 0 || action.Target >= len(g.Rules) {
+			return false
+		}
+		rule := &g.Rules[action.Target]
+		if len(stack) <= len(rule.Symbols) {
+			return false
+		}
+		stack = stack[:len(stack)-len(rule.Symbols)]
+		goTo, ok := find(stack[len(stack)-1], rule.Head)
+		if !ok || (goTo.Kind != ActionShift && goTo.Kind != ActionGoto) {
+			return false
+		}
+		stack = append(stack, goTo.Target)
+	}
+	return false
 }
 
 // Top returns the token on top of the stack, or nil.
@@ -50,19 +108,15 @@ func (m *LalrMachine) tracef(format string, args ...any) {
 
 func (m *LalrMachine) name(sym int) string { return m.grammar.Symbols[sym].Name }
 
-func (m *LalrMachine) find(sym int) *LalrAction {
-	acts := m.grammar.LalrStates[m.State].Actions
-	for i := range acts {
-		if acts[i].Entry == sym {
-			return &acts[i]
-		}
-	}
-	return nil
-}
+func (m *LalrMachine) find(sym int) (LalrAction, bool) { return m.tables.lalrAction(m.State, sym) }
 
 func (m *LalrMachine) pop() (stackEntry, bool) {
 	if len(m.stack) == 0 {
 		return stackEntry{}, false
+	}
+	if len(m.stack) <= m.low {
+		m.low = len(m.stack) - 1
+		m.journal = append(m.journal, m.stack[len(m.stack)-1].state)
 	}
 	e := m.stack[len(m.stack)-1]
 	m.stack = m.stack[:len(m.stack)-1]
@@ -71,16 +125,20 @@ func (m *LalrMachine) pop() (stackEntry, bool) {
 
 // stepNonTerminal performs the goto for a reduced token and pushes it.
 func (m *LalrMachine) stepNonTerminal(tok *Token) bool {
-	a := m.find(tok.Symbol)
-	if a == nil || (a.Kind != ActionGoto && a.Kind != ActionShift) {
+	a, ok := m.find(tok.Symbol)
+	if !ok || (a.Kind != ActionGoto && a.Kind != ActionShift) {
 		return false
 	}
 	prev := m.State
 	m.State = a.Target
 	if a.Kind == ActionGoto {
-		m.tracef("LALR Goto: Lalr=%d", m.State)
+		if m.trace != nil {
+			m.tracef("LALR Goto: Lalr=%d", m.State)
+		}
 	} else {
-		m.tracef("LALR Shift: Lalr=%d", m.State)
+		if m.trace != nil {
+			m.tracef("LALR Shift: Lalr=%d", m.State)
+		}
 	}
 	m.stack = append(m.stack, stackEntry{tok, prev})
 	return true
@@ -89,23 +147,34 @@ func (m *LalrMachine) stepNonTerminal(tok *Token) bool {
 // Feed processes one terminal token.
 func (m *LalrMachine) Feed(input *Token) LalrOutcome {
 	g := m.grammar
+	m.startState = m.State
+	m.low = len(m.stack)
+	m.journal = m.journal[:0]
 	for {
-		a := m.find(input.Symbol)
-		if a == nil {
-			m.tracef("LALR Syntax error: symbol %d not found in LALR table %d.", input.Symbol, m.State)
+		a, ok := m.find(input.Symbol)
+		if !ok {
+			if m.trace != nil {
+				m.tracef("LALR Syntax error: symbol %d not found in LALR table %d.", input.Symbol, m.State)
+			}
 			return LalrSyntaxError
 		}
 		switch a.Kind {
 		case ActionAccept:
-			m.tracef("LALR Accept: Target=%d", a.Target)
+			if m.trace != nil {
+				m.tracef("LALR Accept: Target=%d", a.Target)
+			}
 			return LalrAccept
 		case ActionShift, ActionGoto:
 			prev := m.State
 			m.State = a.Target
 			if a.Kind == ActionShift {
-				m.tracef("LALR Shift: Lalr=%d", m.State)
+				if m.trace != nil {
+					m.tracef("LALR Shift: Lalr=%d", m.State)
+				}
 			} else {
-				m.tracef("LALR Goto: Lalr=%d", m.State)
+				if m.trace != nil {
+					m.tracef("LALR Goto: Lalr=%d", m.State)
+				}
 			}
 			m.stack = append(m.stack, stackEntry{input, prev})
 			if a.Kind == ActionShift {
@@ -117,9 +186,13 @@ func (m *LalrMachine) Feed(input *Token) LalrOutcome {
 				return LalrSyntaxError
 			}
 			rule := &g.Rules[a.Target]
-			m.tracef("LALR Reduce: Lalr=%d TargetRule=%s[%d] ==> %s", m.State, m.name(rule.Head), rule.Head, rule.Description)
+			if m.trace != nil {
+				m.tracef("LALR Reduce: Lalr=%d TargetRule=%s[%d] ==> %s", m.State, m.name(rule.Head), rule.Head, rule.Description)
+			}
 			if m.trim && len(rule.Symbols) == 1 && g.Symbols[rule.Symbols[0]].Kind == SymbolNonTerminal {
-				m.tracef("LALR TrimReduction.")
+				if m.trace != nil {
+					m.tracef("LALR TrimReduction.")
+				}
 				top, ok := m.pop()
 				if !ok {
 					return LalrSyntaxError
@@ -140,19 +213,27 @@ func (m *LalrMachine) Feed(input *Token) LalrOutcome {
 				}
 				rs := rule.Symbols[i-1]
 				if e.token.HasData {
-					m.tracef("  + Symbol=%s[%d] RuleSymbol=%s[%d] Value='%s' Lalr=%d", m.name(e.token.Symbol), e.token.Symbol, m.name(rs), rs, e.token.DataText(), e.state)
+					if m.trace != nil {
+						m.tracef("  + Symbol=%s[%d] RuleSymbol=%s[%d] Value='%s' Lalr=%d", m.name(e.token.Symbol), e.token.Symbol, m.name(rs), rs, e.token.DataText(), e.state)
+					}
 				} else {
-					m.tracef("  + Symbol=%s[%d] RuleSymbol=%s[%d] Lalr=%d", m.name(e.token.Symbol), e.token.Symbol, m.name(rs), rs, e.state)
+					if m.trace != nil {
+						m.tracef("  + Symbol=%s[%d] RuleSymbol=%s[%d] Lalr=%d", m.name(e.token.Symbol), e.token.Symbol, m.name(rs), rs, e.state)
+					}
 				}
 				red.Children[i-1] = e.token
 				m.State = e.state
 				red.Line, red.Column = e.token.Line, e.token.Column
 			}
-			m.tracef("Calling Lalr 1: Lalr=%d Symbol=%s[%d]", m.State, m.name(rule.Head), rule.Head)
+			if m.trace != nil {
+				m.tracef("Calling Lalr 1: Lalr=%d Symbol=%s[%d]", m.State, m.name(rule.Head), rule.Head)
+			}
 			if !m.stepNonTerminal(red) {
 				return LalrSyntaxError
 			}
-			m.tracef("Calling Lalr 2: Lalr=%d Symbol=%s[%d]", m.State, m.name(input.Symbol), input.Symbol)
+			if m.trace != nil {
+				m.tracef("Calling Lalr 2: Lalr=%d Symbol=%s[%d]", m.State, m.name(input.Symbol), input.Symbol)
+			}
 		default:
 			return LalrSyntaxError
 		}

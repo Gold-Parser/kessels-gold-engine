@@ -4,8 +4,14 @@
 module GoldEngine
   # Result of a parse. +token+ is the root on accept, otherwise the offending
   # token (may be nil). +lalr_state+ is only meaningful for SYNTAX_ERROR (else -1).
+  # +lalr_stack+ (SYNTAX_ERROR only) is the LALR state stack, bottom to top, before the failing token
+  # caused any reduction; see Diagnostics.exact_expected_symbols.
   # +text+ keeps the input alive for the zero-copy token slices.
-  ParseResult = Data.define(:status, :token, :lalr_state, :text) do
+  ParseResult = Data.define(:status, :token, :lalr_state, :text, :lalr_stack) do
+    def initialize(status:, token:, lalr_state:, text:, lalr_stack: [].freeze)
+      super
+    end
+
     def accepted?
       status == ParseStatus::ACCEPT
     end
@@ -15,6 +21,7 @@ module GoldEngine
   class Parser
     def initialize(grammar, trim_reductions: false, trace: nil)
       @grammar = grammar
+      @tables = FlatTables.new(grammar)
       @trim = trim_reductions
       @trace = trace
     end
@@ -31,8 +38,8 @@ module GoldEngine
       return result(ParseStatus::ACCEPT, nil, text) if text.length.zero?
 
       symbols = @grammar.symbols
-      tokenizer = DfaTokenizer.new(@grammar, text)
-      machine = LalrMachine.new(@grammar, trim_reductions: @trim, trace: @trace)
+      tokenizer = DfaTokenizer.new(@tables, text)
+      machine = LalrMachine.new(@tables, trim_reductions: @trim, trace: @trace)
       comment_starts = []
 
       loop do
@@ -72,7 +79,7 @@ module GoldEngine
                       "Value='#{data ? token.data_text : '(null)'}'")
 
         case machine.feed(token)
-        when :syntax_error then return result(ParseStatus::SYNTAX_ERROR, token, text, machine.state)
+        when :syntax_error then return result(ParseStatus::SYNTAX_ERROR, token, text, machine.state, machine.error_stack)
         when :accept then return result(ParseStatus::ACCEPT, machine.top_token, text)
         end
       end
@@ -80,8 +87,8 @@ module GoldEngine
 
     private
 
-    def result(status, token, text, lalr_state = -1)
-      ParseResult.new(status: status, token: token, lalr_state: lalr_state, text: text)
+    def result(status, token, text, lalr_state = -1, lalr_stack = [].freeze)
+      ParseResult.new(status: status, token: token, lalr_state: lalr_state, text: text, lalr_stack: lalr_stack)
     end
   end
 end

@@ -44,6 +44,38 @@ func ExpectedSymbols(g *Grammar, lalrState int) []int {
 	return append(slices.Compact(terminals), slices.Compact(eof)...)
 }
 
+// ExactExpectedSymbols returns the terminals that really are acceptable next, ascending by index with EOF
+// last. Each terminal is dry-run on a copy of the state stack as it was before the failing token triggered
+// its reductions, so LALR lookahead merging cannot add or hide entries.
+func ExactExpectedSymbols(g *Grammar, lalrStack []int) []int {
+	if len(lalrStack) == 0 {
+		return nil
+	}
+	for _, state := range lalrStack {
+		if state < 0 || state >= len(g.LalrStates) {
+			return nil
+		}
+	}
+	var terminals, eof []int
+	for index, symbol := range g.Symbols {
+		switch symbol.Kind {
+		case SymbolTerminal:
+			terminals = append(terminals, index)
+		case SymbolEOF:
+			eof = append(eof, index)
+		}
+	}
+	var out []int
+	for _, set := range [][]int{terminals, eof} {
+		for _, s := range set {
+			if Accepts(g, lalrStack, s) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
 // FormatError returns a multi-line message for a failed parse, or "" when the parse was accepted.
 func FormatError(g *Grammar, result ParseResult, text *Utf16Text, sourceName string) string {
 	switch result.Status {
@@ -63,7 +95,11 @@ func FormatError(g *Grammar, result ParseResult, text *Utf16Text, sourceName str
 	switch result.Status {
 	case ParseSyntaxError:
 		var names []string
-		for _, symbol := range ExpectedSymbols(g, result.LalrState) {
+		expected := ExpectedSymbols(g, result.LalrState)
+		if len(result.LalrStack) > 0 {
+			expected = ExactExpectedSymbols(g, result.LalrStack)
+		}
+		for _, symbol := range expected {
 			names = append(names, diagSymbolName(g, symbol))
 		}
 		if len(names) == 0 {
