@@ -9,12 +9,14 @@ mkdir -p "$work/engine" && cp -r "$root/typescript/src" "$work/engine/src"
 cat > "$work/tsconfig.json" <<'JSON'
 { "compilerOptions": { "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "outDir": "out",
     "strict": true, "noUnusedLocals": true, "noUnusedParameters": true, "skipLibCheck": true, "types": ["node"],
-    "paths": { "kessels-gold-engine": ["./engine/src/index.ts"] } },
-  "files": ["Calc.ts", "CalcGrammar.ts"] }
+    "paths": { "kessels-gold-engine": ["./engine/src/index.ts"], "kessels-gold-engine/tree": ["./engine/src/tree.ts"] } },
+  "files": ["Calc.ts", "CalcGrammar.ts", "CalcAst.ts", "ast_test.ts"] }
 JSON
+expand "TypeScript - Kessels - Engine ast.ts.pgt" CalcAst.ts || { echo "FAIL typescript templates (expand ast)"; exit 1; }
+cp "$here/ast_test.ts" "$work/"
 echo '{"type":"module","private":true}' > "$work/package.json"
 (cd "$work" && npm install --no-audit --no-fund --silent typescript @types/node >/dev/null 2>&1; npx --no-install tsc) || { echo "FAIL typescript templates (tsc)"; exit 1; }
 # runtime resolution of the bare specifier: out/node_modules/kessels-gold-engine -> compiled engine
-mkdir -p "$work/out/node_modules" && echo '{"type":"module","main":"src/index.js"}' > "$work/out/engine/package.json" \
+mkdir -p "$work/out/node_modules" && echo '{"type":"module","exports":{".":"./src/index.js","./tree":"./src/tree.js"}}' > "$work/out/engine/package.json" \
   && ln -s "$work/out/engine" "$work/out/node_modules/kessels-gold-engine"
-"$pgt/check_cases.sh" -- node "$work/out/Calc.js" && "$root/tools/diag/check.sh" -- node "$work/out/Calc.js" && echo "PASS typescript templates" || { echo "FAIL typescript templates"; exit 1; }
+"$pgt/check_cases.sh" -- node "$work/out/Calc.js" && "$root/tools/diag/check.sh" -- node "$work/out/Calc.js" && { [ "$(node "$work/out/ast_test.js")" = "$(cat "$pgt/ast_expected.txt")" ] || { echo "FAIL typescript typed AST"; exit 1; }; echo "  ok    typed AST (evaluator + visitor)"; } && echo "PASS typescript templates" || { echo "FAIL typescript templates"; exit 1; }

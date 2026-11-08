@@ -16,6 +16,7 @@ sys.path[:0] = [os.path.dirname(_HERE), _HERE]  # works with `python3 -I` too
 
 from gold_engine import (ConsoleTrace, Grammar, Lexer, LexStatus, ParseResult, Parser, ParserOptions,  # noqa: E402
                          ParseStatus, SymbolKind, Token, Utf16Text)
+from gold_engine import tree  # noqa: E402
 from sum_grammar import build_sum_grammar  # noqa: E402
 
 
@@ -148,6 +149,36 @@ def main() -> None:
     print("== P: parse tree spans ==")
     result = trimmed.parse_string("1 +\n 22 + 3")
     print("\n".join(dump_spans(grammar, result.token)))
+    print()
+
+    tree_cases(grammar, trimmed)
+
+
+def tree_cases(grammar: Grammar, parser: Parser) -> None:
+    root = parser.parse_string("1 +\n 22 + 3").token
+    name = lambda t: tree.symbol_name(grammar, t)  # noqa: E731
+    print("== Q: tree utilities ==")
+    print("sexp:", tree.to_sexp(grammar, root))
+    print("pretty:")
+    print(tree.to_sexp(grammar, root, pretty=True))
+    print("text:", tree.text(root))
+    print("terminals:", " | ".join(t.data_text for t in tree.terminals(root)))
+    print("walk:", " ".join(name(t) for t in tree.walk(root)))
+    print("find_all Number:", " ".join(t.data_text for t in tree.find_all(root, lambda t: name(t) == "Number")))
+    plus = tree.find_first(root, lambda t: name(t) == "+")
+    print("find_first +:", span(plus))
+    print("find_first Nope:", "(none)" if tree.find_first(root, lambda t: name(t) == "Nope") is None else "found")
+    first = tree.child_named(grammar, root, "Expr")
+    print("child_named Expr:", tree.to_sexp(grammar, first))
+    print("children_named +:", len(tree.children_named(grammar, root, "+")))
+    print("child_named Nope:", "(none)" if tree.child_named(grammar, root, "Nope") is None else "found")
+    events: list[str] = []
+    tree.visit(root, lambda t: events.append(">" + name(t)) or name(t) != "Expr", lambda t: events.append("<" + name(t)))
+    print("visit (skip Expr children):", " ".join(events))
+    print("quoting:", tree.atom('a "b"\\'), tree.atom(""), tree.atom("x;y"), tree.atom("tab\there"))
+    deep = parser.parse_string("1" + " + 1" * 20000).token
+    print(f"deep: {sum(1 for _ in tree.walk(deep))} tokens, {sum(1 for _ in tree.terminals(deep))} terminals, "
+          f"sexp {len(tree.to_sexp(grammar, deep))} chars, text {len(tree.text(deep))} chars")
     print()
 
 

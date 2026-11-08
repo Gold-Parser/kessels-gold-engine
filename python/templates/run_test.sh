@@ -5,5 +5,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; root="$(cd "$here/../.." &
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 expand() { python3 "$pgt/pgt_expand.py" "$here/$1" "$pgt/calc_grammar.json" "$work/$2"; }
 expand "Python - Kessels - Engine grammar.py.pgt" Calc_grammar.py && expand "Python - Kessels - Engine template.py.pgt" Calc.py || { echo "FAIL python templates (expand)"; exit 1; }
+expand "Python - Kessels - Engine ast.py.pgt" Calc_ast.py || { echo "FAIL python templates (expand ast)"; exit 1; }
 export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/python"
-"$pgt/check_cases.sh" -- python3 "$work/Calc.py" && "$root/tools/diag/check.sh" -- python3 "$work/Calc.py" && echo "PASS python templates" || { echo "FAIL python templates"; exit 1; }
+"$pgt/check_cases.sh" -- python3 "$work/Calc.py" && "$root/tools/diag/check.sh" -- python3 "$work/Calc.py" && { cp "$here/ast_test.py" "$work/"; [ "$(cd "$work" && python3 ast_test.py)" = "$(cat "$pgt/ast_expected.txt")" ] || { echo "FAIL python typed AST"; exit 1; }; echo "  ok    typed AST (evaluator + visitor)"; } && echo "PASS python templates" || { echo "FAIL python templates"; exit 1; }

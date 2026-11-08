@@ -57,6 +57,33 @@ void LexerCases()
     var sb = new StringBuilder();
     DumpSpans(sb, parser.ParseString("1 +\n 22 + 3", trim).Token!, 0);
     stdout.Write(sb + "\n");
+
+    TreeCases();
+}
+
+void TreeCases()
+{
+    var root = parser.ParseString("1 +\n 22 + 3", trim).Token!;
+    string Name(Token t) => Tree.SymbolName(grammar, t);
+    stdout.Write("== Q: tree utilities ==\n");
+    stdout.Write($"sexp: {Tree.ToSexp(grammar, root)}\n");
+    stdout.Write($"pretty:\n{Tree.ToSexp(grammar, root, true)}\n");
+    stdout.Write($"text: {Tree.Text(root)}\n");
+    stdout.Write($"terminals: {string.Join(" | ", Tree.Terminals(root).Select(t => t.DataText()))}\n");
+    stdout.Write($"walk: {string.Join(" ", Tree.Walk(root).Select(Name))}\n");
+    stdout.Write($"find_all Number: {string.Join(" ", Tree.FindAll(root, t => Name(t) == "Number").Select(t => t.DataText()))}\n");
+    stdout.Write($"find_first +: {Span(Tree.FindFirst(root, t => Name(t) == "+")!)}\n");
+    stdout.Write($"find_first Nope: {(Tree.FindFirst(root, t => Name(t) == "Nope") is null ? "(none)" : "found")}\n");
+    stdout.Write($"child_named Expr: {Tree.ToSexp(grammar, Tree.ChildNamed(grammar, root, "Expr")!)}\n");
+    stdout.Write($"children_named +: {Tree.ChildrenNamed(grammar, root, "+").Count}\n");
+    stdout.Write($"child_named Nope: {(Tree.ChildNamed(grammar, root, "Nope") is null ? "(none)" : "found")}\n");
+    var events = new List<string>();
+    Tree.Visit(root, t => { events.Add(">" + Name(t)); return Name(t) != "Expr"; }, t => events.Add("<" + Name(t)));
+    stdout.Write($"visit (skip Expr children): {string.Join(" ", events)}\n");
+    stdout.Write($"quoting: {Tree.Atom("a \"b\"\\")} {Tree.Atom("")} {Tree.Atom("x;y")} {Tree.Atom("tab\there")}\n");
+    var deep = parser.ParseString("1" + string.Concat(Enumerable.Repeat(" + 1", 20000)), trim).Token!;
+    stdout.Write($"deep: {Tree.Walk(deep).Count()} tokens, {Tree.Terminals(deep).Count()} terminals, " +
+                 $"sexp {Tree.ToSexp(grammar, deep).Length} chars, text {Tree.Text(deep).Length} chars\n\n");
 }
 
 string Span(Token t) => $"{t.Line}:{t.Column}-{t.EndLine}:{t.EndColumn} @{t.Offset}..{t.EndOffset}";

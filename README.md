@@ -31,6 +31,8 @@ without building a tree and can be fed in chunks (`Lexer.streaming`, `feed`, `fi
 whole-text lexing. The parser itself is built on it. See `docs/LEXER.md` (semantics, per-language names, limits: no push
 parser, views valid until the next `feed`).
 
+**Tree utilities and typed AST.** An add-on module per language (nothing in the core) offers walk, visit, search, text and S-expressions for the parse tree, and one extra `.pgt` per language generates a class per rule plus a visitor (`build_ast`). See `docs/TREE.md` (names per language, S-expression format, limits).
+
 ## GOLD templates
 Each language folder has `templates/` with a grammar-table generator and an interpreter skeleton for GOLD Parser Builder
 (`*.pgt`), the counterparts of the C templates. See `docs/TEMPLATES.md` (installation, naming, engine additions, limits).

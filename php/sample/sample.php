@@ -18,6 +18,7 @@ use Kessels\GoldEngine\Parser;
 use Kessels\GoldEngine\SymbolKind;
 use Kessels\GoldEngine\Sample\SumGrammar;
 use Kessels\GoldEngine\Token;
+use Kessels\GoldEngine\Tree;
 use Kessels\GoldEngine\Utf16Text;
 
 // Tiny PSR-4 autoloader so no composer install is needed.
@@ -192,3 +193,34 @@ echo "\n";
 echo "== P: parse tree spans ==\n";
 dumpSpans($grammar, $parser->parse(Utf16Text::fromString("1 +\n 22 + 3"), true)->token, 0);
 echo "\n";
+
+$root = $parser->parse(Utf16Text::fromString("1 +\n 22 + 3"), true)->token;
+$name = static fn (Token $t): string => Tree::symbolName($grammar, $t);
+echo "== Q: tree utilities ==\n";
+echo 'sexp: ', Tree::toSexp($grammar, $root), "\n";
+echo "pretty:\n", Tree::toSexp($grammar, $root, true), "\n";
+echo 'text: ', Tree::text($root), "\n";
+echo 'terminals: ', implode(' | ', array_map(static fn (Token $t): string => $t->dataText(), iterator_to_array(Tree::terminals($root), false))), "\n";
+echo 'walk: ', implode(' ', array_map($name, iterator_to_array(Tree::walk($root), false))), "\n";
+echo 'find_all Number: ', implode(' ', array_map(static fn (Token $t): string => $t->dataText(), Tree::findAll($root, static fn (Token $t): bool => $name($t) === 'Number'))), "\n";
+echo 'find_first +: ', span(Tree::findFirst($root, static fn (Token $t): bool => $name($t) === '+')), "\n";
+echo 'find_first Nope: ', Tree::findFirst($root, static fn (Token $t): bool => $name($t) === 'Nope') === null ? '(none)' : 'found', "\n";
+echo 'child_named Expr: ', Tree::toSexp($grammar, Tree::childNamed($grammar, $root, 'Expr')), "\n";
+echo 'children_named +: ', count(Tree::childrenNamed($grammar, $root, '+')), "\n";
+echo 'child_named Nope: ', Tree::childNamed($grammar, $root, 'Nope') === null ? '(none)' : 'found', "\n";
+$events = [];
+Tree::visit(
+    $root,
+    static function (Token $t) use (&$events, $name): bool {
+        $events[] = '>' . $name($t);
+        return $name($t) !== 'Expr';
+    },
+    static function (Token $t) use (&$events, $name): void {
+        $events[] = '<' . $name($t);
+    },
+);
+echo 'visit (skip Expr children): ', implode(' ', $events), "\n";
+echo 'quoting: ', implode(' ', array_map(Tree::atom(...), ['a "b"\\', '', 'x;y', "tab\there"])), "\n";
+$deep = $parser->parse(Utf16Text::fromString('1' . str_repeat(' + 1', 20000)), true)->token;
+echo 'deep: ', iterator_count(Tree::walk($deep)), ' tokens, ', iterator_count(Tree::terminals($deep)), ' terminals, sexp ',
+    strlen(Tree::toSexp($grammar, $deep)), ' chars, text ', strlen(Tree::text($deep)), " chars\n\n";

@@ -1,0 +1,20 @@
+value: 9
+root: Ast_AddExp_AddExp_Minus_MultExp rule 1 head 10
+nodes: 40 text: 10/2+1*(3-4)--5
+terminals: 10 / 2 + 1 * ( 3 - 4 ) - - 5
+numbers: 10,2,1,3,4,5
+named: 1 -5
+depth: 11
+skip-value: 23
+sexp: (Add_Exp (Add_Exp (Add_Exp (Mult_Exp (Mult_Exp (Negate_Exp (Value 10))) / (Negate_Exp (Value 2)))) + (Mult_Exp (Mult_Exp (Negate_Exp (Value 1))) * (Negate_Exp (Value "(" (Add_Exp (Add_Exp (Mult_Exp (Negate_Exp (Value 3)))) - (Mult_Exp (Negate_Exp (Value 4)))) ")")))) - (Mult_Exp (Negate_Exp - (Value 5))))
+pretty:
+(Add_Exp
+  (Mult_Exp
+    "("
+    (Add_Exp
+      (Add_Exp 1)
+      +
+      (Mult_Exp 2))
+    ")")
+  *
+  (Negate_Exp 3))

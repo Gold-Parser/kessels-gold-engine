@@ -25,6 +25,7 @@ mod text;
 mod token;
 mod tokenizer;
 mod trace;
+pub mod tree;
 
 pub use charset::CharSet;
 pub use diagnostics::{exact_expected_symbols, expected_symbols, format_error};

@@ -11,6 +11,7 @@ import com.kessels.gold.engine.Parser;
 import com.kessels.gold.engine.ParserOptions;
 import com.kessels.gold.engine.SymbolKind;
 import com.kessels.gold.engine.Token;
+import com.kessels.gold.engine.Tree;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -77,6 +78,47 @@ public final class Main {
         StringBuilder out = new StringBuilder();
         dumpSpans(out, PARSER.parseString("1 +\n 22 + 3", TRIM).token(), 0);
         System.out.print(out + "\n");
+
+        treeCases();
+    }
+
+    private static void treeCases() {
+        Token root = PARSER.parseString("1 +\n 22 + 3", TRIM).token();
+        java.util.function.Function<Token, String> name = t -> Tree.symbolName(GRAMMAR, t);
+        StringBuilder o = new StringBuilder("== Q: tree utilities ==\n");
+        o.append("sexp: ").append(Tree.toSexp(GRAMMAR, root)).append('\n');
+        o.append("pretty:\n").append(Tree.toSexp(GRAMMAR, root, true)).append('\n');
+        o.append("text: ").append(Tree.text(root)).append('\n');
+        o.append("terminals: ")
+                .append(Tree.terminals(root).stream().map(Token::dataText).collect(java.util.stream.Collectors.joining(" | ")))
+                .append('\n');
+        StringBuilder walk = new StringBuilder();
+        for (Token t : Tree.walk(root)) walk.append(walk.length() == 0 ? "" : " ").append(name.apply(t));
+        o.append("walk: ").append(walk).append('\n');
+        o.append("find_all Number: ")
+                .append(Tree.findAll(root, t -> name.apply(t).equals("Number")).stream().map(Token::dataText)
+                        .collect(java.util.stream.Collectors.joining(" ")))
+                .append('\n');
+        o.append("find_first +: ").append(span(Tree.findFirst(root, t -> name.apply(t).equals("+")))).append('\n');
+        o.append("find_first Nope: ").append(Tree.findFirst(root, t -> name.apply(t).equals("Nope")) == null ? "(none)" : "found").append('\n');
+        o.append("child_named Expr: ").append(Tree.toSexp(GRAMMAR, Tree.childNamed(GRAMMAR, root, "Expr"))).append('\n');
+        o.append("children_named +: ").append(Tree.childrenNamed(GRAMMAR, root, "+").size()).append('\n');
+        o.append("child_named Nope: ").append(Tree.childNamed(GRAMMAR, root, "Nope") == null ? "(none)" : "found").append('\n');
+        StringBuilder events = new StringBuilder();
+        Tree.visit(root, t -> {
+            events.append(events.length() == 0 ? "" : " ").append('>').append(name.apply(t));
+            return !name.apply(t).equals("Expr");
+        }, t -> events.append(' ').append('<').append(name.apply(t)));
+        o.append("visit (skip Expr children): ").append(events).append('\n');
+        o.append("quoting: ").append(Tree.atom("a \"b\"\\")).append(' ').append(Tree.atom("")).append(' ')
+                .append(Tree.atom("x;y")).append(' ').append(Tree.atom("tab\there")).append('\n');
+        Token deep = PARSER.parseString("1" + " + 1".repeat(20000), TRIM).token();
+        int tokens = 0;
+        for (Token t : Tree.walk(deep)) tokens++;
+        o.append("deep: ").append(tokens).append(" tokens, ").append(Tree.terminals(deep).size()).append(" terminals, sexp ")
+                .append(Tree.toSexp(GRAMMAR, deep).length()).append(" chars, text ").append(Tree.text(deep).length())
+                .append(" chars\n\n");
+        System.out.print(o);
     }
 
     private static String span(Token token) {

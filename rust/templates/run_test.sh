@@ -15,4 +15,10 @@ edition = "2021"
 gold_engine = { path = "$root/rust" }
 TOML
 (cd "$work/app" && CARGO_TARGET_DIR="$work/target" RUSTFLAGS="-D warnings" cargo build --release --offline -q >"$work/build.log" 2>&1) || { tail -30 "$work/build.log"; echo "FAIL rust templates (build)"; exit 1; }
-"$pgt/check_cases.sh" -- "$work/target/release/calc" && "$root/tools/diag/check.sh" -- "$work/target/release/calc" && echo "PASS rust templates" || { echo "FAIL rust templates"; exit 1; }
+# typed AST + tree utilities: a second package with the grammar, the generated AST and the test
+mkdir -p "$work/ast/src"
+python3 "$pgt/pgt_expand.py" "$here/Rust - Kessels - Engine grammar.rs.pgt" "$pgt/calc_grammar.json" "$work/ast/src/Calc_grammar.rs" \
+  && python3 "$pgt/pgt_expand.py" "$here/Rust - Kessels - Engine ast.rs.pgt" "$pgt/calc_grammar.json" "$work/ast/src/Calc_ast.rs" || { echo "FAIL rust templates (expand ast)"; exit 1; }
+cp "$here/ast_test.rs" "$work/ast/src/main.rs"; sed 's/name = "calc"/name = "ast_test"/' "$work/app/Cargo.toml" > "$work/ast/Cargo.toml"
+(cd "$work/ast" && CARGO_TARGET_DIR="$work/target" RUSTFLAGS="-D warnings" cargo build --release --offline -q >"$work/build.log" 2>&1) || { tail -30 "$work/build.log"; echo "FAIL rust templates (build ast)"; exit 1; }
+"$pgt/check_cases.sh" -- "$work/target/release/calc" && "$root/tools/diag/check.sh" -- "$work/target/release/calc" && { [ "$("$work/target/release/ast_test")" = "$(cat "$pgt/ast_expected.txt")" ] || { echo "FAIL rust typed AST"; exit 1; }; echo "  ok    typed AST (evaluator + visitor)"; } && echo "PASS rust templates" || { echo "FAIL rust templates"; exit 1; }

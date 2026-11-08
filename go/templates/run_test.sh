@@ -15,5 +15,11 @@ require github.com/kessels/goldengine v0.0.0
 replace github.com/kessels/goldengine => $root/go
 MOD
 export GOFLAGS=-mod=mod GOPROXY=off GOCACHE="$work/cache" GOPATH="$work/gopath"
+# typed AST + tree utilities: a second module with the grammar, the generated AST and the test
+mkdir -p "$work/ast"
+python3 "$pgt/pgt_expand.py" "$here/Go - Kessels - Engine grammar.go.pgt" "$pgt/calc_grammar.json" "$work/ast/Calc_grammar.go" \
+  && python3 "$pgt/pgt_expand.py" "$here/Go - Kessels - Engine ast.go.pgt" "$pgt/calc_grammar.json" "$work/ast/Calc_ast.go" || { echo "FAIL go templates (expand ast)"; exit 1; }
+cp "$here/ast_test.go" "$work/ast/main.go"; sed 's/^module calc/module asttest/' "$work/app/go.mod" > "$work/ast/go.mod"
+(cd "$work/ast" &&  go vet ./... && go build -o "$work/asttest" .) >"$work/build-ast.log" 2>&1 || { tail -30 "$work/build-ast.log"; echo "FAIL go templates (build ast)"; exit 1; }
 (cd "$work/app" && go vet ./... && go build -o "$work/calc" . ) >"$work/build.log" 2>&1 || { tail -30 "$work/build.log"; echo "FAIL go templates (build)"; exit 1; }
-"$pgt/check_cases.sh" -- "$work/calc" && "$root/tools/diag/check.sh" -- "$work/calc" && echo "PASS go templates" || { echo "FAIL go templates"; exit 1; }
+"$pgt/check_cases.sh" -- "$work/calc" && "$root/tools/diag/check.sh" -- "$work/calc" && { [ "$("$work/asttest")" = "$(cat "$pgt/ast_expected.txt")" ] || { echo "FAIL go typed AST"; exit 1; }; echo "  ok    typed AST (evaluator + visitor)"; } && echo "PASS go templates" || { echo "FAIL go templates"; exit 1; }

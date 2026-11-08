@@ -5,6 +5,7 @@
 # Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006.
 require 'tempfile'
 require_relative '../lib/gold_engine'
+require_relative '../lib/gold_engine/tree'
 require_relative 'sum_grammar'
 
 include GoldEngine
@@ -134,3 +135,32 @@ puts
 puts '== P: parse tree spans =='
 puts dump_spans(trimmed.parse_string("1 +\n 22 + 3").token)
 puts
+
+def tree_cases(parser)
+  root = parser.parse_string("1 +\n 22 + 3").token
+  name = ->(t) { GoldEngine::Tree.symbol_name(GRAMMAR, t) }
+  tree = GoldEngine::Tree
+  puts '== Q: tree utilities =='
+  puts "sexp: #{tree.to_sexp(GRAMMAR, root)}"
+  puts 'pretty:'
+  puts tree.to_sexp(GRAMMAR, root, pretty: true)
+  puts "text: #{tree.text(root)}"
+  puts "terminals: #{tree.terminals(root).map(&:data_text).join(' | ')}"
+  puts "walk: #{tree.walk(root).map(&name).join(' ')}"
+  puts "find_all Number: #{tree.find_all(root) { |t| name.(t) == 'Number' }.map(&:data_text).join(' ')}"
+  puts "find_first +: #{span(tree.find_first(root) { |t| name.(t) == '+' })}"
+  puts "find_first Nope: #{tree.find_first(root) { |t| name.(t) == 'Nope' } ? 'found' : '(none)'}"
+  puts "child_named Expr: #{tree.to_sexp(GRAMMAR, tree.child_named(GRAMMAR, root, 'Expr'))}"
+  puts "children_named +: #{tree.children_named(GRAMMAR, root, '+').size}"
+  puts "child_named Nope: #{tree.child_named(GRAMMAR, root, 'Nope') ? 'found' : '(none)'}"
+  events = []
+  tree.visit(root, enter: ->(t) { events << ">#{name.(t)}"; name.(t) != 'Expr' }, leave: ->(t) { events << "<#{name.(t)}" })
+  puts "visit (skip Expr children): #{events.join(' ')}"
+  puts "quoting: #{[%(a "b"\\), '', 'x;y', "tab\there"].map { |v| tree.atom(v) }.join(' ')}"
+  deep = parser.parse_string('1' + ' + 1' * 20_000).token
+  puts "deep: #{tree.walk(deep).count} tokens, #{tree.terminals(deep).count} terminals, " \
+       "sexp #{tree.to_sexp(GRAMMAR, deep).length} chars, text #{tree.text(deep).length} chars"
+  puts
+end
+
+tree_cases(trimmed)

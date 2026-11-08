@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	gold "github.com/kessels/goldengine"
+	"github.com/kessels/goldengine/tree"
 )
 
 func dump(g *gold.Grammar, t *gold.Token, depth int, sb *strings.Builder) {
@@ -185,4 +186,65 @@ func lexerCases(g *gold.Grammar, parser *gold.Parser, trim gold.ParserOptions) {
 	var sb strings.Builder
 	dumpSpans(g, parser.ParseString("1 +\n 22 + 3", trim).Token, 0, &sb)
 	fmt.Print(sb.String() + "\n")
+
+	treeCases(g, parser, trim)
+}
+
+func treeCases(g *gold.Grammar, parser *gold.Parser, trim gold.ParserOptions) {
+	root := parser.ParseString("1 +\n 22 + 3", trim).Token
+	name := func(t *gold.Token) string { return tree.SymbolName(g, t) }
+	texts := func(tokens []*gold.Token) []string {
+		out := []string{}
+		for _, t := range tokens {
+			out = append(out, t.DataText())
+		}
+		return out
+	}
+	fmt.Print("== Q: tree utilities ==\n")
+	fmt.Printf("sexp: %s\n", tree.ToSexp(g, root, false))
+	fmt.Printf("pretty:\n%s\n", tree.ToSexp(g, root, true))
+	fmt.Printf("text: %s\n", tree.Text(root))
+	var terms []*gold.Token
+	for t := range tree.Terminals(root) {
+		terms = append(terms, t)
+	}
+	fmt.Printf("terminals: %s\n", strings.Join(texts(terms), " | "))
+	var names []string
+	tokens := 0
+	for t := range tree.Walk(root) {
+		names = append(names, name(t))
+		tokens++
+	}
+	fmt.Printf("walk: %s\n", strings.Join(names, " "))
+	fmt.Printf("find_all Number: %s\n", strings.Join(texts(tree.FindAll(root, func(t *gold.Token) bool { return name(t) == "Number" })), " "))
+	fmt.Printf("find_first +: %s\n", span(tree.FindFirst(root, func(t *gold.Token) bool { return name(t) == "+" })))
+	none := "(none)"
+	if tree.FindFirst(root, func(t *gold.Token) bool { return name(t) == "Nope" }) != nil {
+		none = "found"
+	}
+	fmt.Printf("find_first Nope: %s\n", none)
+	fmt.Printf("child_named Expr: %s\n", tree.ToSexp(g, tree.ChildNamed(g, root, "Expr"), false))
+	fmt.Printf("children_named +: %d\n", len(tree.ChildrenNamed(g, root, "+")))
+	none = "(none)"
+	if tree.ChildNamed(g, root, "Nope") != nil {
+		none = "found"
+	}
+	fmt.Printf("child_named Nope: %s\n", none)
+	var events []string
+	tree.Visit(root, func(t *gold.Token) bool {
+		events = append(events, ">"+name(t))
+		return name(t) != "Expr"
+	}, func(t *gold.Token) { events = append(events, "<"+name(t)) })
+	fmt.Printf("visit (skip Expr children): %s\n", strings.Join(events, " "))
+	fmt.Printf("quoting: %s %s %s %s\n", tree.Atom("a \"b\"\\"), tree.Atom(""), tree.Atom("x;y"), tree.Atom("tab\there"))
+	deep := parser.ParseString("1"+strings.Repeat(" + 1", 20000), trim).Token
+	deepTokens, deepTerminals := 0, 0
+	for range tree.Walk(deep) {
+		deepTokens++
+	}
+	for range tree.Terminals(deep) {
+		deepTerminals++
+	}
+	fmt.Printf("deep: %d tokens, %d terminals, sexp %d chars, text %d chars\n\n", deepTokens, deepTerminals,
+		len(tree.ToSexp(g, deep, false)), len(tree.Text(deep)))
 }

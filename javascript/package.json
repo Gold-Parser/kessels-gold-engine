@@ -4,7 +4,7 @@
   "description": "Port of the Kessels GOLD parser engine (DFA tokenizer + LALR machine) to JavaScript",
   "type": "module",
   "main": "src/index.js",
-  "exports": "./src/index.js",
+  "exports": { ".": "./src/index.js", "./tree": "./src/tree.js" },
   "scripts": { "sample": "node sample/sample.js" },
   "license": "UNLICENSED"
 }

@@ -20,6 +20,7 @@ uses
   Gold.Engine.Tokenizer,
   Gold.Engine.Lexer,
   Gold.Engine.Parser,
+  Gold.Engine.Tree,
   Gold.Sample.SumGrammar;
 
 var
@@ -287,6 +288,137 @@ begin
   end;
 end;
 
+type
+  { Callbacks for the tree utilities (method pointers work in Delphi and in Free Pascal). }
+  TTreeTools = class
+  public
+    Events: UnicodeString;
+    function IsNumber(AToken: TToken): Boolean;
+    function IsPlus(AToken: TToken): Boolean;
+    function IsNope(AToken: TToken): Boolean;
+    function EnterEvent(AToken: TToken): Boolean;
+    procedure LeaveEvent(AToken: TToken);
+  end;
+
+function TTreeTools.IsNumber(AToken: TToken): Boolean;
+begin
+  Result := SymbolName(Grammar, AToken) = 'Number';
+end;
+
+function TTreeTools.IsPlus(AToken: TToken): Boolean;
+begin
+  Result := SymbolName(Grammar, AToken) = '+';
+end;
+
+function TTreeTools.IsNope(AToken: TToken): Boolean;
+begin
+  Result := SymbolName(Grammar, AToken) = 'Nope';
+end;
+
+function TTreeTools.EnterEvent(AToken: TToken): Boolean;
+begin
+  if Events <> '' then
+    Events := Events + ' ';
+  Events := Events + '>' + SymbolName(Grammar, AToken);
+  Result := SymbolName(Grammar, AToken) <> 'Expr';
+end;
+
+procedure TTreeTools.LeaveEvent(AToken: TToken);
+begin
+  Events := Events + ' <' + SymbolName(Grammar, AToken);
+end;
+
+function JoinTexts(AList: TTokenList; const ASeparator: UnicodeString): UnicodeString;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to AList.Count - 1 do
+  begin
+    if I > 0 then
+      Result := Result + ASeparator;
+    Result := Result + AList[I].DataText;
+  end;
+end;
+
+function FoundOrNone(AToken: TToken): UnicodeString;
+begin
+  if AToken = nil then
+    Result := '(none)'
+  else
+    Result := 'found';
+end;
+
+procedure TreeCases;
+var
+  R, RDeep: TParseResult;
+  Root, Deep, Found: TToken;
+  Tools: TTreeTools;
+  List: TTokenList;
+  Names: UnicodeString;
+  Big: UnicodeString;
+  I: Integer;
+begin
+  Tools := TTreeTools.Create;
+  R := Parser.ParseString('1 +'#10' 22 + 3', TParseOptions.Make(True));
+  try
+    Root := R.Token;
+    Line('== Q: tree utilities ==');
+    Line('sexp: ' + ToSexp(Grammar, Root));
+    Line('pretty:');
+    Line(ToSexp(Grammar, Root, True));
+    Line('text: ' + Text(Root));
+    List := Terminals(Root);
+    Line('terminals: ' + JoinTexts(List, ' | '));
+    List.Free;
+    List := Walk(Root);
+    Names := '';
+    for I := 0 to List.Count - 1 do
+    begin
+      if I > 0 then
+        Names := Names + ' ';
+      Names := Names + SymbolName(Grammar, List[I]);
+    end;
+    List.Free;
+    Line('walk: ' + Names);
+    List := FindAll(Root, Tools.IsNumber);
+    Line('find_all Number: ' + JoinTexts(List, ' '));
+    List.Free;
+    Found := FindFirstToken(Root, Tools.IsPlus);
+    Line('find_first +: ' + Span(Found.Line, Found.Column, Found.EndLine, Found.EndColumn, Found.Offset,
+      Found.EndOffset));
+    Line('find_first Nope: ' + FoundOrNone(FindFirstToken(Root, Tools.IsNope)));
+    Line('child_named Expr: ' + ToSexp(Grammar, ChildNamed(Grammar, Root, 'Expr')));
+    List := ChildrenNamed(Grammar, Root, '+');
+    Line('children_named +: ' + IntToStr(List.Count));
+    List.Free;
+    Line('child_named Nope: ' + FoundOrNone(ChildNamed(Grammar, Root, 'Nope')));
+    Visit(Root, Tools.EnterEvent, Tools.LeaveEvent);
+    Line('visit (skip Expr children): ' + Tools.Events);
+    Line('quoting: ' + Atom('a "b"\') + ' ' + Atom('') + ' ' + Atom('x;y') + ' ' + Atom('tab'#9'here'));
+    Big := '1';
+    for I := 1 to 20000 do
+      Big := Big + ' + 1';
+    RDeep := Parser.ParseString(Big, TParseOptions.Make(True));
+    try
+      Deep := RDeep.Token;
+      List := Walk(Deep);
+      Names := IntToStr(List.Count);
+      List.Free;
+      List := Terminals(Deep);
+      Line('deep: ' + Names + ' tokens, ' + IntToStr(List.Count) + ' terminals, sexp ' +
+        IntToStr(Length(ToSexp(Grammar, Deep))) + ' chars, text ' + IntToStr(Length(Text(Deep))) + ' chars');
+      List.Free;
+    finally
+      RDeep.Free;
+    end;
+    Line;
+  finally
+    R.Free;
+    Tools.Free;
+  end;
+end;
+
 begin
   Grammar := CreateSumGrammar;
   Parser := TParser.Create(Grammar);
@@ -305,6 +437,7 @@ begin
     RunString('L: line comment at EOF', '1 + 2 // no newline', True);
     RunString('M: lone CR and CRLF line breaks', '1'#13'+'#13#10'2', True);
     LexerCases;
+    TreeCases;
   finally
     Parser.Free;
     Grammar.Free;

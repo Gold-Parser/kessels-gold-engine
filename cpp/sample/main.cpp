@@ -8,10 +8,12 @@
 
 #include "kessels/gold/lexer.hpp"
 #include "kessels/gold/parser.hpp"
+#include "kessels/gold/tree.hpp"
 #include "kessels/gold/utf16_text.hpp"
 #include "sum_grammar.hpp"
 
 using namespace kessels::gold;
+namespace tree = kessels::gold::tree;
 
 namespace {
 
@@ -130,6 +132,55 @@ void dump_spans(const Grammar& grammar, const Token& token, int depth) {
     for (const auto& child : token.children) dump_spans(grammar, *child, depth + 1);
 }
 
+std::string token_span(const Token& t) {
+    return span(t.line, t.column, t.end_line, t.end_column, t.offset, t.end_offset);
+}
+
+std::string join_texts(const std::vector<const Token*>& tokens, const char* separator) {
+    std::string out;
+    for (const Token* t : tokens) out += (out.empty() ? "" : separator) + utf16_to_utf8(t->data_text());
+    return out;
+}
+
+void tree_cases(const Grammar& grammar, const Parser& parser, const ParserOptions& trim) {
+    const ParseResult parsed = parser.parse_string(u"1 +\n 22 + 3", trim);
+    const Token& root = *parsed.token;
+    const auto name = [&](const Token& t) { return utf16_to_utf8(tree::symbol_name(grammar, t)); };
+    print("== Q: tree utilities ==\n");
+    print("sexp: " + utf16_to_utf8(tree::to_sexp(grammar, root)) + "\n");
+    print("pretty:\n" + utf16_to_utf8(tree::to_sexp(grammar, root, true)) + "\n");
+    print("text: " + utf16_to_utf8(tree::text(root)) + "\n");
+    print("terminals: " + join_texts(tree::terminals(root), " | ") + "\n");
+    std::string walk;
+    for (const Token* t : tree::walk(root)) walk += (walk.empty() ? "" : " ") + name(*t);
+    print("walk: " + walk + "\n");
+    print("find_all Number: " + join_texts(tree::find_all(root, [&](const Token& t) { return name(t) == "Number"; }), " ") + "\n");
+    print("find_first +: " + token_span(*tree::find_first(root, [&](const Token& t) { return name(t) == "+"; })) + "\n");
+    print(std::string("find_first Nope: ") +
+          (tree::find_first(root, [&](const Token& t) { return name(t) == "Nope"; }) == nullptr ? "(none)" : "found") + "\n");
+    print("child_named Expr: " + utf16_to_utf8(tree::to_sexp(grammar, *tree::child_named(grammar, root, u"Expr"))) + "\n");
+    print("children_named +: " + std::to_string(tree::children_named(grammar, root, u"+").size()) + "\n");
+    print(std::string("child_named Nope: ") + (tree::child_named(grammar, root, u"Nope") == nullptr ? "(none)" : "found") + "\n");
+    std::string events;
+    tree::visit(
+        root,
+        [&](const Token& t) {
+            events += (events.empty() ? ">" : " >") + name(t);
+            return name(t) != "Expr";
+        },
+        [&](const Token& t) { events += " <" + name(t); });
+    print("visit (skip Expr children): " + events + "\n");
+    print("quoting: " + utf16_to_utf8(tree::atom(u"a \"b\"\\")) + " " + utf16_to_utf8(tree::atom(u"")) + " " +
+          utf16_to_utf8(tree::atom(u"x;y")) + " " + utf16_to_utf8(tree::atom(u"tab\there")) + "\n");
+    std::u16string big = u"1";
+    for (int i = 0; i < 20000; ++i) big += u" + 1";
+    const ParseResult deep_result = parser.parse_string(big, trim);
+    const Token& deep = *deep_result.token;
+    print("deep: " + std::to_string(tree::walk(deep).size()) + " tokens, " + std::to_string(tree::terminals(deep).size()) +
+          " terminals, sexp " + std::to_string(tree::to_sexp(grammar, deep).size()) + " chars, text " +
+          std::to_string(tree::text(deep).size()) + " chars\n\n");
+}
+
 void lexer_cases(const Grammar& grammar, const Parser& parser, const ParserOptions& trim) {
     const auto tables = std::make_shared<const FlatTables>(grammar);
     const std::u16string mixed = u"40 +\r\n 22 /* a\n b */ + 3 // x\r+ 4";
@@ -158,6 +209,8 @@ void lexer_cases(const Grammar& grammar, const Parser& parser, const ParserOptio
     const ParseResult spans = parser.parse_string(u"1 +\n 22 + 3", trim);
     dump_spans(grammar, *spans.token, 0);
     print("\n");
+
+    tree_cases(grammar, parser, trim);
 }
 
 }  // namespace

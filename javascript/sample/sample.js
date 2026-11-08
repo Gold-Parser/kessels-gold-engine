@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConsoleTrace, Lexer, LexStatus, ParseStatus, Parser, SymbolKind, Utf16Text } from '../src/index.js';
+import * as tree from '../src/tree.js';
 import { createSumGrammar } from './sumGrammar.js';
 
 const grammar = createSumGrammar();
@@ -127,3 +128,31 @@ process.stdout.write('== P: parse tree spans ==\n');
 const spans = [];
 dumpSpans(parser.parseString('1 +\n 22 + 3', { trimReductions: true }).token, 0, spans);
 process.stdout.write(`${spans.join('\n')}\n\n`);
+
+{
+  const root = parser.parseString('1 +\n 22 + 3', { trimReductions: true }).token;
+  const name = (t) => tree.symbolName(grammar, t);
+  const out = process.stdout;
+  out.write('== Q: tree utilities ==\n');
+  out.write(`sexp: ${tree.toSexp(grammar, root)}\n`);
+  out.write(`pretty:\n${tree.toSexp(grammar, root, { pretty: true })}\n`);
+  out.write(`text: ${tree.text(root)}\n`);
+  out.write(`terminals: ${[...tree.terminals(root)].map((t) => t.dataText).join(' | ')}\n`);
+  out.write(`walk: ${[...tree.walk(root)].map(name).join(' ')}\n`);
+  out.write(`find_all Number: ${tree.findAll(root, (t) => name(t) === 'Number').map((t) => t.dataText).join(' ')}\n`);
+  out.write(`find_first +: ${span(tree.findFirst(root, (t) => name(t) === '+'))}\n`);
+  out.write(`find_first Nope: ${tree.findFirst(root, (t) => name(t) === 'Nope') === null ? '(none)' : 'found'}\n`);
+  out.write(`child_named Expr: ${tree.toSexp(grammar, tree.childNamed(grammar, root, 'Expr'))}\n`);
+  out.write(`children_named +: ${tree.childrenNamed(grammar, root, '+').length}\n`);
+  out.write(`child_named Nope: ${tree.childNamed(grammar, root, 'Nope') === null ? '(none)' : 'found'}\n`);
+  const events = [];
+  tree.visit(root, {
+    enter: (t) => { events.push(`>${name(t)}`); return name(t) !== 'Expr'; },
+    leave: (t) => { events.push(`<${name(t)}`); },
+  });
+  out.write(`visit (skip Expr children): ${events.join(' ')}\n`);
+  out.write(`quoting: ${['a "b"\\', '', 'x;y', 'tab\there'].map(tree.atom).join(' ')}\n`);
+  const deep = parser.parseString(`1${' + 1'.repeat(20000)}`, { trimReductions: true }).token;
+  out.write(`deep: ${[...tree.walk(deep)].length} tokens, ${[...tree.terminals(deep)].length} terminals, ` +
+    `sexp ${tree.toSexp(grammar, deep).length} chars, text ${tree.text(deep).length} chars\n\n`);
+}

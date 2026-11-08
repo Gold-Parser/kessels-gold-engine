@@ -7,6 +7,7 @@ mod sum_grammar;
 use std::fs;
 use std::process;
 
+use gold_engine::tree;
 use gold_engine::{
     ConsoleTrace, FlatTables, Grammar, LexStatus, Lexer, ParseOptions, ParseResult, ParseStatus, Parser,
     StreamLexer, SymbolKind, Token, Utf16Text,
@@ -104,6 +105,65 @@ fn lexer_cases(grammar: &Grammar, parser: &Parser, trim: ParseOptions) {
     let result = parser.parse(&text, trim);
     dump_spans(grammar, result.token.as_ref().expect("accepted"), 0);
     println!();
+
+    tree_cases(grammar, parser);
+}
+
+fn tree_cases(grammar: &Grammar, parser: &Parser) {
+    let trim = || ParseOptions::default().with_trim_reductions(true);
+    let text = Utf16Text::from_str("1 +\n 22 + 3");
+    let result = parser.parse(&text, trim());
+    let root = result.token.as_ref().expect("accepted");
+    let name = |t: &Token| tree::symbol_name(grammar, t).to_string();
+    let texts = |tokens: Vec<&Token>| {
+        tokens.iter().map(|t| t.data_text().unwrap_or_default()).collect::<Vec<_>>()
+    };
+    println!("== Q: tree utilities ==");
+    println!("sexp: {}", tree::to_sexp(grammar, root, false));
+    println!("pretty:\n{}", tree::to_sexp(grammar, root, true));
+    println!("text: {}", tree::text(root));
+    println!("terminals: {}", texts(tree::terminals(root).collect()).join(" | "));
+    println!("walk: {}", tree::walk(root).map(|t| name(t)).collect::<Vec<_>>().join(" "));
+    println!("find_all Number: {}", texts(tree::find_all(root, |t| name(t) == "Number")).join(" "));
+    println!("find_first +: {}", span(tree::find_first(root, |t| name(t) == "+").expect("plus")));
+    println!(
+        "find_first Nope: {}",
+        if tree::find_first(root, |t| name(t) == "Nope").is_none() { "(none)" } else { "found" }
+    );
+    println!("child_named Expr: {}", tree::to_sexp(grammar, tree::child_named(grammar, root, "Expr").expect("expr"), false));
+    println!("children_named +: {}", tree::children_named(grammar, root, "+").len());
+    println!(
+        "child_named Nope: {}",
+        if tree::child_named(grammar, root, "Nope").is_none() { "(none)" } else { "found" }
+    );
+    let events = std::cell::RefCell::new(Vec::<String>::new());
+    tree::visit(
+        root,
+        |t| {
+            events.borrow_mut().push(format!(">{}", name(t)));
+            name(t) != "Expr"
+        },
+        |t| events.borrow_mut().push(format!("<{}", name(t))),
+    );
+    println!("visit (skip Expr children): {}", events.borrow().join(" "));
+    println!(
+        "quoting: {} {} {} {}",
+        tree::atom("a \"b\"\\"),
+        tree::atom(""),
+        tree::atom("x;y"),
+        tree::atom("tab\there")
+    );
+    let big = format!("1{}", " + 1".repeat(20000));
+    let big_text = Utf16Text::from_str(&big);
+    let big_result = parser.parse(&big_text, trim());
+    let deep = big_result.token.as_ref().expect("accepted");
+    println!(
+        "deep: {} tokens, {} terminals, sexp {} chars, text {} chars\n",
+        tree::walk(deep).count(),
+        tree::terminals(deep).count(),
+        tree::to_sexp(grammar, deep, false).chars().count(),
+        tree::text(deep).chars().count()
+    );
 }
 
 fn span(token: &Token) -> String {

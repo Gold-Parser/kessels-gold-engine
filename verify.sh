@@ -17,7 +17,7 @@ if have g++; then g++ -std=c++20 -O2 -Icpp/include cpp/src/*.cpp cpp/sample/main
 if have dotnet; then mkdir -p "$T/empty"; (cd csharp && dotnet build Sample -o "$T/cs" -v q -p:RestoreSources="$T/empty" >/dev/null 2>&1 && check csharp dotnet "$T/cs/Sample.dll"; rm -rf */obj); else skip csharp; fi
 if have fpc; then (cd delphi && fpc -Mdelphiunicode -Fisrc -Fusrc -Fusample -FE"$T" -FU"$T" sample/GoldSample.dpr >/dev/null 2>&1 && check delphi "$T/GoldSample"); else skip delphi; fi
 
-have python3 && (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics tests.test_lexer >/dev/null 2>&1 && echo 'PASS  python unit tests (diagnostics, lexer)' || { echo 'FAIL  python unit tests (diagnostics, lexer)'; rc=1; })
+have python3 && (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics tests.test_lexer tests.test_tree >/dev/null 2>&1 && echo 'PASS  python unit tests (diagnostics, lexer, tree)' || { echo 'FAIL  python unit tests (diagnostics, lexer, tree)'; rc=1; })
 # GOLD Parser Builder templates (*.pgt): expanded for the Calc grammar with tools/pgt/pgt_expand.py, built with the
 # matching engine and diffed against tools/pgt/expected (recorded from the ORIGINAL C templates + C engine).
 if [ "${SKIP_TEMPLATES:-0}" != 1 ]; then
@@ -25,8 +25,8 @@ if [ "${SKIP_TEMPLATES:-0}" != 1 ]; then
     case $l in javascript) tool=node;; typescript) tool=tsc;; java) tool=javac;; csharp) tool=dotnet;; rust) tool=cargo;; cpp) tool=g++;; delphi) tool=fpc;; *) tool=$l;; esac
     if ! have "$tool"; then skip "$l templates"; continue; fi
     if [ -x "$l/templates/run_test.sh" ]; then
-      out=$("$l/templates/run_test.sh" 2>&1 | tail -3)
-      case "$out" in *"PASS $l"*) echo "PASS  $l templates";; *SKIP*) echo "SKIP  $l templates";; *) echo "FAIL  $l templates"; echo "$out"; rc=1;; esac
+      out=$("$l/templates/run_test.sh" 2>&1); st=$?; out=$(printf '%s\n' "$out" | tail -3)
+      case "$out" in *SKIP*) echo "SKIP  $l templates";; *"PASS $l"*) if [ $st = 0 ]; then echo "PASS  $l templates (incl. tree + typed AST)"; else echo "FAIL  $l templates"; echo "$out"; rc=1; fi;; *) echo "FAIL  $l templates"; echo "$out"; rc=1;; esac
     fi
   done
 fi
