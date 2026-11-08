@@ -22,6 +22,11 @@ ships with (`reference-c/templates/C - Kessels - Engine grammar.h.pgt` and `... 
 | C++ | `<Name>_grammar.hpp` | `<Name>.cpp` |
 | Delphi | `<Name>Grammar.pas` | `<Name>.dpr` |
 
+Extra: `javascript/templates/JSON.json.pgt` dumps the compiled grammar as a JSON document (shape of
+`tools/pgt/calc_grammar.json`; layout described in the template's notes) → saved as `<Name>.json`. Language-neutral
+data for tools and tests; `javascript/templates/run_test.sh` checks that the expanded output equals the source document.
+GOLD fields cannot be escaped, so a symbol name or rule description containing `"` or `\` would give invalid JSON.
+
 (Exact names are given in the `##NOTES` of each template; `<Name>` is the grammar's *Name* parameter.)
 
 The interpreter skeletons also accept `--pretty` (`<program> --pretty file`) to print the engine's compiler-style diagnostics

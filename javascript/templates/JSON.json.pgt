@@ -1,0 +1,130 @@
+##LANGUAGE 'JSON'
+##TEMPLATE-NAME 'grammar.json'
+##ENGINE-NAME 'Kessels Engine'
+##SYSTEM-VERSION '1.0'
+##AUTHOR 'J.C. Kessels (C original); JavaScript port'
+##FILE-EXTENSION 'json'
+##NOTES
+This template dumps the complete compiled grammar table (parameters, symbols,
+DFA, rules, LALR, character sets) as one JSON document, in the same shape as
+tools/pgt/calc_grammar.json. The tables are plain data, so any language, a
+JavaScript tool or a test can read them with a JSON parser; with the
+JavaScript port the document can be turned into a Grammar at run time
+(see "Loading" below) instead of generating a module with the grammar.js
+template.
+
+Save the output as "<Name>.json" (for the grammar "Calc": Calc.json).
+
+Layout (all numbers are indexes into the arrays of the same document):
+  parameters  Name, Author, Version, About, CaseSensitive ("True"/"False"),
+              StartSymbol (index into symbols)
+  symbols     [{kind, name}]   kind: 0 nonterminal, 1 terminal, 2 whitespace,
+              3 EOF, 4 comment start, 5 comment end, 6 comment line, 7 error
+  charsets    [[unicode code unit, ...]]   one array of UTF-16 code units
+              per character set
+  dfa         {initial, states: [{accept, edges: [{target, charset}]}]}
+              accept is the accepted symbol index or -1; edges are tried in
+              order, charset indexes "charsets"
+  rules       [{head, symbols: [...], description}]
+  lalr        {initial, states: [[{symbol, action, value}]]}
+              action: 1 shift, 2 reduce, 3 goto, 4 accept;
+              value: target state (shift, goto) or rule index (reduce)
+
+Loading in JavaScript (kessels-gold-engine): build CharSet, DfaState,
+GrammarSymbol, Rule and LalrState objects from these arrays and pass them to
+new Grammar({...}), exactly as the grammar.js template does.
+
+Limitation: GOLD template fields cannot be escaped. A symbol name or rule
+description that contains a double quote or a backslash would produce
+invalid JSON; the grammars of this repository have none.
+##END-NOTES
+##ID-SEPARATOR '_'
+##ID-SYMBOL-PREFIX 'Symbol'
+##ID-RULE-PREFIX 'Rule'
+##DELIMITER ','
+{
+##PARAMETERS
+ "parameters": {
+  "Name": "%Name%",
+  "Author": "%Author%",
+  "Version": "%Version%",
+  "About": "%About%",
+  "CaseSensitive": "%CaseSensitive%",
+  "StartSymbol": %StartSymbol%
+ },
+##END-PARAMETERS
+##SYMBOL-TABLE
+ "symbols": [
+##SYMBOLS
+  {
+   "kind": %Kind%,
+   "name": "%Name%"
+  }%Delimiter%
+##END-SYMBOLS
+ ],
+##END-SYMBOL-TABLE
+##DFA-TABLE
+ "dfa": {
+  "initial": %InitialState%,
+  "states": [
+##DFA-STATES
+   {
+    "accept": %AcceptIndex%,
+    "edges": [
+##DFA-EDGES
+     {
+      "target": %Target%,
+      "charset": %CharSetIndex%
+     }%Delimiter%
+##END-DFA-EDGES
+    ]
+   }%Delimiter%
+##END-DFA-STATES
+  ]
+ },
+##END-DFA-TABLE
+##RULE-TABLE
+ "rules": [
+##RULES
+  {
+   "head": %NonterminalIndex%,
+   "symbols": [
+##RULE-SYMBOLS
+    %SymbolIndex%%Delimiter%
+##END-RULE-SYMBOLS
+   ],
+   "description": "%Description%"
+  }%Delimiter%
+##END-RULES
+ ],
+##END-RULE-TABLE
+##LALR-TABLE
+ "lalr": {
+  "initial": %InitialState%,
+  "states": [
+##LALR-STATES
+   [
+##LALR-ACTIONS
+    {
+     "symbol": %SymbolIndex%,
+     "action": %Action%,
+     "value": %Value%
+    }%Delimiter%
+##END-LALR-ACTIONS
+   ]%Delimiter%
+##END-LALR-STATES
+  ]
+ },
+##END-LALR-TABLE
+##CHAR-SET-TABLE
+ "charsets": [
+##CHAR-SETS
+  [
+##CHARS
+   %UnicodeIndex%%Delimiter%
+##END-CHARS
+  ]%Delimiter%
+##END-CHAR-SETS
+ ]
+##END-CHAR-SET-TABLE
+}
