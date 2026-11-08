@@ -1,0 +1,21 @@
+# Run every test locally:
+#   docker compose run --rm verify          # all samples + template/AST tests (./verify.sh)
+#   docker compose run --rm verify bash     # shell inside the toolchain image
+#   SKIP_TEMPLATES=1 docker compose run --rm verify   # samples only
+# Needs network on the first run (the TypeScript sample runs npm install).
+services:
+  verify:
+    build: .
+    image: kessels-gold-engine-test
+    working_dir: /work
+    environment:
+      SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"
+    volumes:
+      - .:/work
+      - nuget-cache:/root/.nuget
+      - go-cache:/root/go
+    command: ["./verify.sh"]
+
+volumes:
+  nuget-cache:
+  go-cache:

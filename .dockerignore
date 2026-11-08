@@ -1,0 +1,11 @@
+**/__pycache__
+**/node_modules
+**/target
+**/bin
+**/obj
+**/dist
+**/*.pyc
+**/*.o
+**/*.ppu
+**/*.class
+*.zip
