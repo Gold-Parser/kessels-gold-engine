@@ -3,6 +3,7 @@
 use crate::flat_tables::FlatTables;
 use crate::grammar::{EOF_SYMBOL, ERROR_SYMBOL};
 use crate::text::Utf16Text;
+use crate::token::Token;
 
 const CR: u16 = b'\r' as u16;
 const LF: u16 = b'\n' as u16;
@@ -14,17 +15,49 @@ pub struct DfaTokenizer<'g, 'a> {
     pos: usize,
     line: usize,
     column: usize,
+    /// Absolute offset of `input[0]`.
+    base: usize,
+    /// False while more input may follow (chunked input).
+    complete: bool,
 }
 
 impl<'g, 'a> DfaTokenizer<'g, 'a> {
     pub fn new(tables: &'g FlatTables<'g>, text: &'a Utf16Text) -> Self {
-        Self {
-            tables,
-            input: text.units(),
-            pos: 0,
-            line: 1,
-            column: 1,
-        }
+        Self::resume(tables, text.units(), 1, 1, 0, true)
+    }
+
+    /// Continues a chunked input: `line`, `column` and `offset` give the position of `input[0]`. With
+    /// `complete == false` more input may follow, so a token touching the end of `input` is not decided yet and
+    /// [`next_token`](Self::next_token) returns `None`.
+    pub fn resume(
+        tables: &'g FlatTables<'g>,
+        input: &'a [u16],
+        line: usize,
+        column: usize,
+        offset: usize,
+        complete: bool,
+    ) -> Self {
+        Self { tables, input, pos: 0, line, column, base: offset, complete }
+    }
+
+    /// Absolute index (UTF-16 units) of the next unit to read.
+    pub fn offset(&self) -> usize {
+        self.base + self.pos
+    }
+
+    /// Number of units of `input` consumed so far.
+    pub fn consumed(&self) -> usize {
+        self.pos
+    }
+
+    /// Declares that no more input follows.
+    pub fn set_complete(&mut self) {
+        self.complete = true;
+    }
+
+    /// The units that have not been consumed yet (a zero-copy view).
+    pub fn remaining(&self) -> &'a [u16] {
+        &self.input[self.pos..]
     }
 
     pub fn line(&self) -> usize {
@@ -35,12 +68,17 @@ impl<'g, 'a> DfaTokenizer<'g, 'a> {
         self.column
     }
 
-    /// Scans the next symbol; EOF yields symbol 0 without data, unknown input
-    /// yields the error symbol with one code unit.
-    pub fn next_token(&mut self) -> (usize, Option<&'a [u16]>) {
+    /// Scans the next token; EOF yields symbol 0 without data, unknown input
+    /// yields the error symbol with one code unit. Returns `None` when a chunked input must grow before the
+    /// token can be decided.
+    pub fn next_token(&mut self) -> Option<Token<'a>> {
         let input = self.input;
         if self.pos >= input.len() {
-            return (EOF_SYMBOL, None);
+            if !self.complete {
+                return None;
+            }
+            let here = (self.line, self.column, self.offset());
+            return Some(Token::terminal_span(EOF_SYMBOL, None, here, here));
         }
         let tables = self.tables;
         let mut dfa = tables.grammar().initial_dfa_state;
@@ -58,20 +96,30 @@ impl<'g, 'a> DfaTokenizer<'g, 'a> {
                 None => break,
             }
         }
+        if !self.complete && self.pos + length >= input.len() {
+            return None; // the match might still grow
+        }
         if let Some(symbol) = tables.dfa_accept(dfa) {
-            return (symbol, Some(self.read(length)));
+            return Some(self.read(symbol, length));
         }
         if let Some((symbol, accepted_length)) = accepted {
-            return (symbol, Some(self.read(accepted_length)));
+            return Some(self.read(symbol, accepted_length));
         }
-        (ERROR_SYMBOL, Some(self.read(1)))
+        Some(self.read(ERROR_SYMBOL, 1))
     }
 
-    /// Skips the rest of the current line including its line break.
-    pub fn skip_line_comment(&mut self) {
+    /// Skips the rest of the current line including its line break. Returns `false` when a chunked input ended
+    /// before the line break (or right after a CR that might be followed by an LF); the units seen so far are
+    /// consumed and the call is repeated after more input arrived.
+    pub fn skip_line_comment(&mut self) -> bool {
         let input = self.input;
         while self.pos < input.len() && input[self.pos] != CR && input[self.pos] != LF {
             self.pos += 1;
+        }
+        if !self.complete
+            && (self.pos >= input.len() || (input[self.pos] == CR && self.pos + 1 >= input.len()))
+        {
+            return false;
         }
         if self.pos < input.len() && input[self.pos] == CR {
             self.pos += 1;
@@ -81,12 +129,14 @@ impl<'g, 'a> DfaTokenizer<'g, 'a> {
         }
         self.line += 1;
         self.column = 1;
+        true
     }
 
-    /// Consumes `count` code units, tracking line and column, and returns them.
-    fn read(&mut self, count: usize) -> &'a [u16] {
+    /// Consumes `count` code units, tracking line and column, and returns them as a terminal.
+    fn read(&mut self, symbol: usize, count: usize) -> Token<'a> {
         let input = self.input;
         let start = self.pos;
+        let begin = (self.line, self.column, self.base + start);
         for _ in 0..count {
             let unit = input[self.pos];
             if unit == CR && self.pos + 1 < input.len() && input[self.pos + 1] != LF {
@@ -100,6 +150,11 @@ impl<'g, 'a> DfaTokenizer<'g, 'a> {
             self.pos += 1;
             self.column += 1;
         }
-        &input[start..self.pos]
+        Token::terminal_span(
+            symbol,
+            Some(&input[start..self.pos]),
+            begin,
+            (self.line, self.column, self.base + self.pos),
+        )
     }
 }

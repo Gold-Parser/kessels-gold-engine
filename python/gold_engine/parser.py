@@ -11,6 +11,7 @@ from pathlib import Path
 from .enums import ParseStatus, SymbolKind
 from .flat_tables import FlatTables
 from .grammar import Grammar
+from .lexer import LexStatus, Lexer
 from .lalr import LalrMachine, LalrResult
 from .text import Utf16Text
 from .token import Token
@@ -65,40 +66,16 @@ class Parser:
 
         grammar, trace = self._grammar, self._options.trace
         symbols = grammar.symbols
-        tokenizer = DfaTokenizer(self._tables, text)
+        lexer = Lexer(self._tables, text, trace)
         machine = LalrMachine(self._tables, self._options.trim_reductions, trace)
-        comment_starts: list[Token] = []
+        statuses = {LexStatus.LEXICAL_ERROR: ParseStatus.LEXICAL_ERROR, LexStatus.TOKEN_ERROR: ParseStatus.TOKEN_ERROR,
+                    LexStatus.COMMENT_ERROR: ParseStatus.COMMENT_ERROR}
 
         while True:
-            line, column = tokenizer.line, tokenizer.column
-            symbol, data = tokenizer.next_token()
-            token = Token(-1, symbol, data, line, column)
-            kind = symbols[symbol].kind
-
-            if comment_starts:
-                if kind is SymbolKind.COMMENT_START:
-                    comment_starts.append(token)
-                elif kind is SymbolKind.COMMENT_END:
-                    comment_starts.pop()
-                elif kind is SymbolKind.EOF:
-                    return ParseResult(ParseStatus.COMMENT_ERROR, comment_starts[-1], text=text)
-                continue
-            if kind is SymbolKind.COMMENT_START:
-                if trace:
-                    trace.write("Parse: skipping comment.")
-                comment_starts.append(token)
-                continue
-            if kind is SymbolKind.COMMENT_LINE:
-                tokenizer.skip_line_comment()
-                continue
-            if kind is SymbolKind.ERROR:
-                return ParseResult(ParseStatus.LEXICAL_ERROR, token, text=text)
-            if kind is SymbolKind.WHITE_SPACE:
-                continue
-            if kind is SymbolKind.NON_TERMINAL:
-                if trace:
-                    trace.write(f"Error: tokenizer returned SYMBOLNONTERMINAL '{token.data_text}'.")
-                return ParseResult(ParseStatus.TOKEN_ERROR, token, text=text)
+            token = lexer.next()
+            if lexer.status is not LexStatus.OK:
+                return ParseResult(statuses[lexer.status], token, text=text)
+            symbol, data = token.symbol, token.data
 
             if trace:
                 value = token.data_text if data is not None else "(null)"

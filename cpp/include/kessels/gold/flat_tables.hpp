@@ -25,6 +25,9 @@ public:
         return dfa_next_slow(state, unit);
     }
 
+    /// The grammar these tables were compiled from.
+    [[nodiscard]] const Grammar& grammar() const noexcept { return grammar_; }
+
     [[nodiscard]] int initial_dfa_state() const noexcept { return grammar_.initial_dfa_state; }
     [[nodiscard]] int dfa_accept(int state) const noexcept { return dfa_accept_[static_cast<std::size_t>(state)]; }
 

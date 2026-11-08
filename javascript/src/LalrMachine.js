@@ -129,7 +129,8 @@ export class LalrMachine {
       }
 
       const count = rule.symbols.length;
-      const reduction = new Token(target, new Array(count), rule.head, null, input.line, input.column);
+      const reduction = new Token(target, new Array(count), rule.head, null, input.line, input.column,
+        input.offset, input.line, input.column, input.offset);
       for (let i = count; i > 0; i--) {
         const popped = this.#pop();
         if (popped === null) return LalrResult.SyntaxError;
@@ -137,8 +138,14 @@ export class LalrMachine {
         if (trace) this.#tracePop(t, rule.symbols[i - 1], popped.state);
         reduction.children[i - 1] = t;
         this.#state = popped.state;
+        if (i === count) {
+          reduction.endLine = t.endLine;
+          reduction.endColumn = t.endColumn;
+          reduction.endOffset = t.endOffset;
+        }
         reduction.line = t.line;
         reduction.column = t.column;
+        reduction.offset = t.offset;
       }
       trace?.write(`Calling Lalr 1: Lalr=${this.#state} Symbol=${head}[${rule.head}]`);
       if (this.#stepNonTerminal(reduction) === LalrResult.SyntaxError) return LalrResult.SyntaxError;

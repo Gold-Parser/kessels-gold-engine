@@ -35,6 +35,35 @@ Reading the numbers:
 * Scripting languages gain 1.5-2x in the tokenizer; the interpreter overhead of each loop iteration limits the rest.
 * Calc is a tiny grammar; grammars with larger character sets and more edges per state gain more in the tokenizer.
 
+## Positions and Lexer (spans + `Lexer` layer)
+Tokens gained four span fields and the parser now reads its tokens through `Lexer` (docs/LEXER.md). Same inputs and
+machine as above, best of the rounds, one run each; the machine is shared, so differences under ~15 % are noise.
+
+| Engine | tokenizer (flat tables -> now) | full parse (flat tables -> now) |
+|---|---|---|
+| C++ | 187 -> 142 MB/s | 17 -> 18 MB/s |
+| Rust | 156 -> 106 MB/s | 29 -> 21 MB/s |
+| Go | 119 -> 53 MB/s | 8 -> 7 MB/s |
+| Java | 41 -> 56 MB/s | 9 -> 8 MB/s |
+| C# | 16 -> 18 MB/s | 6 -> 10 MB/s |
+| JavaScript | 27 -> 26 MB/s | 4 -> 3 MB/s |
+| Delphi | 56 -> 50 MB/s | 3.5 -> 3.8 MB/s |
+| PHP | 1.99 -> 2.18 MB/s | 0.61 -> 0.68 MB/s |
+| Python | 1.77 -> 2.11 MB/s | 0.48 -> 0.43 MB/s |
+| Ruby | 2.15 -> 2.46 MB/s | 0.40 -> 0.35 MB/s |
+
+Honest reading:
+* **Real regressions** where the scanner now returns a bigger value: Rust tokenizer-only (-30 %) and parse (-25 %),
+  Go tokenizer-only (-55 %; the token struct grew by four ints and is returned by value), C++ tokenizer-only (-25 %;
+  `ScannedToken` carries the span and is returned in an `optional`). Python and Ruby parse lose 10-12 %, JavaScript
+  parse ~25 %.
+* The tokenizer-only numbers of the scripting engines went up because they are measured on the plain tokenizer, which
+  was not slowed down; their parse numbers include the extra `Lexer` layer.
+* The Rust, Go and C++ numbers were taken on a noisier moment than the earlier table; the direction (slower) is
+  credible, the exact percentage is not. No optimisation was attempted for this feature.
+* Possible fixes if it matters: keep the span end in the tokenizer's token only (compute reduction ends lazily),
+  or give the tokenizer a span-free fast path for tokenizer-only use.
+
 ## Side fixes found while benchmarking
 * **Eager trace strings.** Go, Java, C#, Ruby, PHP and Delphi built trace messages even when tracing was off; they are now
   guarded by a trace-enabled check.

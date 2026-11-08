@@ -46,5 +46,21 @@ Compiler-style error messages (expected tokens, source line, caret): `GoldEngine
 ## Performance
 The parser compiles the grammar into flat lookup tables once (`FlatTables`); share one per grammar when using the tokenizer or LALR machine directly. See `docs/PERFORMANCE.md` and run `ruby/bench/run.sh`.
 
+## Lexer and streaming
+Tokens carry `end_line`/`end_column` and absolute UTF-16 `offset`/`end_offset`. `Lexer` yields the significant terminals
+(comments and white space skipped) without building a tree, and a streaming lexer accepts the input in chunks with a token
+stream identical to whole-text lexing. The parser reads its tokens through the same class. Details, per-language names
+and limits (no push parser; token views valid until the next `feed`): [`../docs/LEXER.md`](../docs/LEXER.md).
+
+```ruby
+lexer = GoldEngine::Lexer.new(grammar, GoldEngine::Utf16Text.from_string("1 + 2"))
+lexer.each { |token| puts "#{token.data_text} #{token.offset}..#{token.end_offset}" }
+
+lexer = GoldEngine::Lexer.streaming(grammar)
+chunks.each { |chunk| lexer.feed(chunk); lexer.each { |token| ... } }
+lexer.finish
+lexer.each { |token| ... }          # lexer.status => :ok, :need_more, :lexical_error, ...
+```
+
 ## Exact expected lists
 `format_error` lists exactly the terminals that can follow: `Diagnostics.exact_expected_symbols(grammar, result.lalr_stack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.

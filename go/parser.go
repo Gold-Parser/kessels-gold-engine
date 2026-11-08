@@ -53,41 +53,19 @@ func (p *Parser) Parse(text *Utf16Text, opt ParserOptions) ParseResult {
 		return ParseResult{Status: ParseAccept, LalrState: -1}
 	}
 	g := p.grammar
-	tk := NewDfaTokenizer(p.tables, text)
+	lx := NewLexer(p.tables, text, opt.Trace)
 	m := NewLalrMachine(p.tables, opt.TrimReductions, opt.Trace)
-	var comments []*Token
 	for {
-		line, col := tk.Line, tk.Column
-		sym, data, has := tk.NextToken()
-		tok := &Token{ReductionRule: -1, Symbol: sym, Data: data, HasData: has, Line: line, Column: col}
-		kind := g.Symbols[sym].Kind
-		if len(comments) > 0 {
-			switch kind {
-			case SymbolCommentStart:
-				comments = append(comments, tok)
-			case SymbolCommentEnd:
-				comments = comments[:len(comments)-1]
-			case SymbolEOF:
-				return ParseResult{Status: ParseCommentError, Token: comments[len(comments)-1], LalrState: -1}
-			}
-			continue
-		}
-		switch kind {
-		case SymbolCommentStart:
-			p.trace(opt, "Parse: skipping comment.")
-			comments = append(comments, tok)
-			continue
-		case SymbolCommentLine:
-			tk.SkipLineComment()
-			continue
-		case SymbolError:
+		tok := lx.Next()
+		switch lx.Status() {
+		case LexLexicalError:
 			return ParseResult{Status: ParseLexicalError, Token: tok, LalrState: -1}
-		case SymbolWhiteSpace:
-			continue
-		case SymbolNonTerminal:
-			p.trace(opt, fmt.Sprintf("Error: tokenizer returned SYMBOLNONTERMINAL '%s'.", tok.DataText()))
+		case LexTokenError:
 			return ParseResult{Status: ParseTokenError, Token: tok, LalrState: -1}
+		case LexCommentError:
+			return ParseResult{Status: ParseCommentError, Token: tok, LalrState: -1}
 		}
+		sym, has := tok.Symbol, tok.HasData
 		if opt.Trace != nil {
 			value := "(null)"
 			if has {

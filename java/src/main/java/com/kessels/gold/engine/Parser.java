@@ -37,45 +37,20 @@ public final class Parser {
             return ParseResult.of(ParseStatus.ACCEPT, null);
         }
         ParseTrace trace = options.trace();
-        DfaTokenizer tokenizer = new DfaTokenizer(tables, text);
+        Lexer lexer = new Lexer(tables, text, trace);
         LalrMachine machine = new LalrMachine(tables, grammar, options.trimReductions(), trace);
-        List<Token> commentStarts = new ArrayList<>();
 
         while (true) {
-            Token token = tokenizer.nextToken();
-            SymbolKind kind = grammar.kindOf(token.symbol());
-
-            if (!commentStarts.isEmpty()) {
-                switch (kind) {
-                    case COMMENT_START -> commentStarts.add(token);
-                    case COMMENT_END -> commentStarts.remove(commentStarts.size() - 1);
-                    case EOF -> {
-                        return ParseResult.of(ParseStatus.COMMENT_ERROR, commentStarts.get(commentStarts.size() - 1));
-                    }
-                    default -> { }
-                }
-                continue;
-            }
-
-            switch (kind) {
-                case COMMENT_START -> {
-                    emit(trace, "Parse: skipping comment.");
-                    commentStarts.add(token);
-                    continue;
-                }
-                case COMMENT_LINE -> {
-                    tokenizer.skipLineComment();
-                    continue;
-                }
-                case ERROR -> {
+            Token token = lexer.next();
+            switch (lexer.status()) {
+                case LEXICAL_ERROR -> {
                     return ParseResult.of(ParseStatus.LEXICAL_ERROR, token);
                 }
-                case WHITE_SPACE -> {
-                    continue;
-                }
-                case NON_TERMINAL -> {
-                    emit(trace, "Error: tokenizer returned SYMBOLNONTERMINAL '" + token.data() + "'.");
+                case TOKEN_ERROR -> {
                     return ParseResult.of(ParseStatus.TOKEN_ERROR, token);
+                }
+                case COMMENT_ERROR -> {
+                    return ParseResult.of(ParseStatus.COMMENT_ERROR, token);
                 }
                 default -> { }
             }

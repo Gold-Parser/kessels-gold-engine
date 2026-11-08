@@ -171,7 +171,7 @@ public final class LalrMachine {
         if (depth < count) {
             return false;
         }
-        Token reduction = Token.reduction(ruleIndex, rule.head(), count, input.line(), input.column());
+        Token reduction = Token.reduction(ruleIndex, rule.head(), count, input.line(), input.column(), input.offset());
         for (int i = count; i > 0; i--) {
             journalPop();
             depth--;
@@ -181,7 +181,10 @@ public final class LalrMachine {
             tracePop(popped, symbols[i - 1], poppedState);
             reduction.setChild(i - 1, popped);
             state = poppedState;
-            reduction.setPosition(popped.line(), popped.column());
+            if (i == count) {
+                reduction.setEnd(popped);
+            }
+            reduction.setStart(popped);
         }
         if (trace != null) {
             emit("Calling Lalr 1: Lalr=" + state + " Symbol=" + describe(rule.head()));

@@ -169,15 +169,18 @@ impl<'g, 'a> LalrMachine<'g, 'a> {
 
             let count = rule.symbols.len();
             let mut children = Vec::with_capacity(count);
-            let (mut line, mut column) = (input.line, input.column);
+            let (mut line, mut column, mut offset) = (input.line, input.column, input.offset);
+            let (mut end_line, mut end_column, mut end_offset) = (input.line, input.column, input.offset);
             for index in (0..count).rev() {
                 let Some((child, child_state)) = self.pop_journaled() else {
                     return Fed::SyntaxError(input);
                 };
                 tracer.emit(|| trace_pop(grammar, &child, rule.symbols[index], child_state));
                 self.state = child_state;
-                line = child.line;
-                column = child.column;
+                if index + 1 == count {
+                    (end_line, end_column, end_offset) = (child.end_line, child.end_column, child.end_offset);
+                }
+                (line, column, offset) = (child.line, child.column, child.offset);
                 children.push(child);
             }
             children.reverse();
@@ -188,6 +191,10 @@ impl<'g, 'a> LalrMachine<'g, 'a> {
                 data: None,
                 line,
                 column,
+                offset,
+                end_line,
+                end_column,
+                end_offset,
             };
             tracer.emit(|| {
                 format!(

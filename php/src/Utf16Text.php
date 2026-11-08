@@ -28,6 +28,18 @@ final class Utf16Text
         return new self(mb_convert_encoding($utf8, 'UTF-16LE', 'UTF-8'));
     }
 
+    /** Wraps raw UTF-16LE bytes (two per code unit). */
+    public static function fromUtf16LE(string $bytes): self
+    {
+        return new self($bytes);
+    }
+
+    /** The UTF-16LE bytes of the code units from $start on (a copy; used to join chunks). */
+    public function bytesFrom(int $start): string
+    {
+        return substr($this->bytes, $start << 1);
+    }
+
     /** BOM sniffing: EF BB BF UTF-8, FF FE UTF-16LE, FE FF UTF-16BE, otherwise UTF-8. */
     public static function fromBytes(string $data): self
     {

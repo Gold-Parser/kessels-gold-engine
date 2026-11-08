@@ -15,5 +15,7 @@ export { ParseResult } from './ParseResult.js';
 export { ParseTrace, ConsoleTrace } from './ParseTrace.js';
 export { DfaTokenizer } from './DfaTokenizer.js';
 export { LalrMachine } from './LalrMachine.js';
+export { Lexer } from './Lexer.js';
+export { LexStatus } from './LexStatus.js';
 export { Parser } from './Parser.js';
 export { exactExpectedSymbols, expectedSymbols, formatError } from './diagnostics.js';

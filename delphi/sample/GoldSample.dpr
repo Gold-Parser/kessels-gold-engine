@@ -7,14 +7,18 @@ program GoldSample;
 
 uses
 {$IFDEF FPC}
-  SysUtils, Classes,
+  SysUtils, Classes, StrUtils,
 {$ELSE}
-  System.SysUtils, System.Classes, System.IOUtils,
+  System.SysUtils, System.Classes, System.IOUtils, System.StrUtils,
 {$ENDIF}
   Gold.Engine.Types,
   Gold.Engine.Grammar,
   Gold.Engine.Token,
   Gold.Engine.Trace,
+  Gold.Engine.Text,
+  Gold.Engine.FlatTables,
+  Gold.Engine.Tokenizer,
+  Gold.Engine.Lexer,
   Gold.Engine.Parser,
   Gold.Sample.SumGrammar;
 
@@ -128,6 +132,161 @@ begin
   end;
 end;
 
+function Span(L, C, EL, EC, O, EO: Integer): UnicodeString;
+begin
+  Result := Format('%d:%d-%d:%d @%d..%d', [L, C, EL, EC, O, EO]);
+end;
+
+function LexLine(AStatus: TLexStatus; const T: TScannedToken): UnicodeString;
+begin
+  Result := LexStatusName(AStatus) + ' ' + Grammar.Symbols[T.Symbol].Name;
+  if T.Data.HasData then
+    Result := Result + ' ''' + T.Data.ToString + '''';
+  Result := Result + ' ' + Span(T.Line, T.Column, T.EndLine, T.EndColumn, T.Offset, T.EndOffset);
+end;
+
+function IsEof(ALexer: TLexer; const T: TScannedToken): Boolean;
+begin
+  Result := (ALexer.Status = lsOk) and (Grammar.Symbols[T.Symbol].Kind = skEof);
+end;
+
+function LexWhole(ATables: TFlatTables; const ASource: UnicodeString): TStringList;
+var
+  Text: TUtf16Text;
+  Lexer: TLexer;
+  T: TScannedToken;
+begin
+  Result := TStringList.Create;
+  Text := TUtf16Text.FromString(ASource);
+  Lexer := TLexer.Create(ATables, Text);
+  try
+    while True do
+    begin
+      Lexer.Next(T);
+      Result.Add(LexLine(Lexer.Status, T));
+      if IsEof(Lexer, T) then
+        Break;
+    end;
+  finally
+    Lexer.Free;
+    Text.Free;
+  end;
+end;
+
+procedure Drain(ALexer: TLexer; ALines: TStringList);
+var
+  T: TScannedToken;
+begin
+  while ALexer.Next(T) do
+  begin
+    ALines.Add(LexLine(ALexer.Status, T));
+    if IsEof(ALexer, T) then
+      Exit;
+  end;
+end;
+
+function LexChunked(ATables: TFlatTables; const ASource: UnicodeString; ASize: Integer): TStringList;
+var
+  Lexer: TLexer;
+  Start: Integer;
+begin
+  Result := TStringList.Create;
+  Lexer := TLexer.CreateStreaming(ATables);
+  try
+    Start := 1;
+    while Start <= Length(ASource) do
+    begin
+      Lexer.Feed(Copy(ASource, Start, ASize));
+      Drain(Lexer, Result);
+      Inc(Start, ASize);
+    end;
+    Lexer.Finish;
+    Drain(Lexer, Result);
+  finally
+    Lexer.Free;
+  end;
+end;
+
+procedure DumpSpans(AToken: TToken; ADepth: Integer);
+var
+  Text: UnicodeString;
+  I: Integer;
+begin
+  Text := StringOfChar(' ', ADepth * 2) + Grammar.Symbols[AToken.Symbol].Name;
+  if not AToken.IsReduction then
+    Text := Text + ' ''' + AToken.DataText + '''';
+  Line(Text + ' ' + Span(AToken.Line, AToken.Column, AToken.EndLine, AToken.EndColumn, AToken.Offset,
+    AToken.EndOffset));
+  for I := 0 to AToken.ChildCount - 1 do
+    DumpSpans(AToken[I], ADepth + 1);
+end;
+
+procedure LexerCases;
+const
+  Mixed = '40 +'#13#10' 22 /* a'#10' b */ + 3 // x'#13'+ 4';
+var
+  Tables: TFlatTables;
+  Sources: array[0..3] of UnicodeString;
+  Whole, Chunked: TStringList;
+  I, Size, J: Integer;
+  Same: Boolean;
+  R: TParseResult;
+begin
+  Tables := TFlatTables.Create(Grammar);
+  try
+    Sources[0] := Mixed;
+    Sources[1] := '1 $ 2';
+    Sources[2] := '1 + /* never closed';
+    Sources[3] := '7 // tail'#13#10'+ 8';
+    Line('== N: lexer-only token list with positions ==');
+    Whole := LexWhole(Tables, Mixed);
+    try
+      for J := 0 to Whole.Count - 1 do
+        Line(Whole[J]);
+    finally
+      Whole.Free;
+    end;
+    Line;
+
+    Line('== O: chunked lexing equals whole-text lexing ==');
+    for I := 0 to 3 do
+    begin
+      Whole := LexWhole(Tables, Sources[I]);
+      try
+        Same := True;
+        for Size := 1 to Length(Sources[I]) do
+        begin
+          Chunked := LexChunked(Tables, Sources[I], Size);
+          try
+            Same := Same and (Chunked.Text = Whole.Text);
+          finally
+            Chunked.Free;
+          end;
+        end;
+        Line(Format('input %d: %d tokens, chunk sizes 1..%d %s',
+          [I + 1, Whole.Count, Length(Sources[I]), IfThen(Same, 'identical', 'DIFFER')]));
+        for J := 0 to Whole.Count - 1 do
+          if Copy(Whole[J], 1, 3) <> 'Ok ' then
+            Line('  problem: ' + Whole[J]);
+      finally
+        Whole.Free;
+      end;
+    end;
+    Line;
+
+    Line('== P: parse tree spans ==');
+    R := Parser.ParseString('1 +'#10' 22 + 3', TParseOptions.Make(True));
+    try
+      DumpSpans(R.Token, 0);
+    finally
+      R.Free;
+    end;
+    Line;
+  finally
+    Tables.Free;
+  end;
+end;
+
 begin
   Grammar := CreateSumGrammar;
   Parser := TParser.Create(Grammar);
@@ -145,6 +304,7 @@ begin
     RunString('K: nested comments', '1 /* a /* b */ c */ + 2', True);
     RunString('L: line comment at EOF', '1 + 2 // no newline', True);
     RunString('M: lone CR and CRLF line breaks', '1'#13'+'#13#10'2', True);
+    LexerCases;
   finally
     Parser.Free;
     Grammar.Free;

@@ -22,6 +22,7 @@ LIB_SOURCES = \
     $(SRC_DIR)/tokenizer.cpp \
     $(SRC_DIR)/lalr_machine.cpp \
     $(SRC_DIR)/parser.cpp \
+    $(SRC_DIR)/lexer.cpp \
     $(SRC_DIR)/flat_tables.cpp \
     $(SRC_DIR)/diagnostics.cpp
 

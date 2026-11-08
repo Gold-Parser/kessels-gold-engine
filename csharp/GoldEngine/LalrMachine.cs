@@ -184,7 +184,7 @@ public sealed class LalrMachine
         {
             return false;
         }
-        var reduction = Token.Reduction(ruleIndex, rule.Head, count, input.Line, input.Column);
+        var reduction = Token.Reduction(ruleIndex, rule.Head, count, input.Line, input.Column, input.Offset);
         for (int i = count; i > 0; i--)
         {
             JournalPop();
@@ -193,8 +193,11 @@ public sealed class LalrMachine
             TracePop(popped, symbols[i - 1]);
             reduction.SetChild(i - 1, popped.Token);
             State = popped.StateBeforeShift;
-            reduction.Line = popped.Token.Line;
-            reduction.Column = popped.Token.Column;
+            if (i == count)
+            {
+                reduction.SetEnd(popped.Token);
+            }
+            reduction.SetStart(popped.Token);
         }
         _trace?.Write($"Calling Lalr 1: Lalr={State} Symbol={Describe(rule.Head)}");
         if (!StepNonTerminal(reduction))

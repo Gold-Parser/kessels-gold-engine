@@ -261,7 +261,7 @@ begin
     Exit(True);
   end;
 
-  Reduction := TToken.CreateReduction(ARuleIndex, Rule.Head, AInput.Line, AInput.Column);
+  Reduction := TToken.CreateReduction(ARuleIndex, Rule.Head, AInput.Line, AInput.Column, AInput.Offset);
   try
     for I := N downto 1 do
     begin
@@ -279,8 +279,9 @@ begin
         Emit('  + Symbol=%s[%d] RuleSymbol=%s[%d] Lalr=%d',
           [SymbolName(Entry.Token.Symbol), Entry.Token.Symbol,
            SymbolName(Rule.Symbols[I - 1]), Rule.Symbols[I - 1], Entry.State]);
-      Reduction.Line := Entry.Token.Line;
-      Reduction.Column := Entry.Token.Column;
+      if I = N then
+        Reduction.SetEnd(Entry.Token);
+      Reduction.SetStart(Entry.Token);
       Reduction.InsertChild(0, Entry.Token);
       FState := Entry.State;
     end;

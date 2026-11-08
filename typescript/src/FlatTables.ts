@@ -46,6 +46,11 @@ export class FlatTables {
     this.#lalrDense = lalrDense;
   }
 
+  /** The grammar these tables were compiled from. */
+  get grammar(): Grammar {
+    return this.#grammar;
+  }
+
   get initialDfaState(): number {
     return this.#grammar.initialDfaState;
   }

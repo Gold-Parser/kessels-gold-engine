@@ -115,3 +115,31 @@ Program [rule 1: <Expr> ::= <Expr> + Number] @1:1
   + '+' @2:1
   Number '2' @3:1
 
+== N: lexer-only token list with positions ==
+Ok Number '40' 1:1-1:3 @0..2
+Ok + '+' 1:4-1:5 @3..4
+Ok Number '22' 2:2-2:4 @7..9
+Ok + '+' 3:7-3:8 @21..22
+Ok Number '3' 3:9-3:10 @23..24
+Ok + '+' 4:1-4:2 @30..31
+Ok Number '4' 4:3-4:4 @32..33
+Ok EOF 4:4-4:4 @33..33
+
+== O: chunked lexing equals whole-text lexing ==
+input 1: 8 tokens, chunk sizes 1..33 identical
+input 2: 4 tokens, chunk sizes 1..5 identical
+  problem: LexicalError Error '$' 1:3-1:4 @2..3
+input 3: 4 tokens, chunk sizes 1..19 identical
+  problem: CommentError /* '/*' 1:5-1:7 @4..6
+input 4: 4 tokens, chunk sizes 1..14 identical
+
+== P: parse tree spans ==
+Program 1:1-2:8 @0..11
+  Expr 1:1-2:4 @0..7
+    Expr 1:1-1:2 @0..1
+      Number '1' 1:1-1:2 @0..1
+    + '+' 1:3-1:4 @2..3
+    Number '22' 2:2-2:4 @5..7
+  + '+' 2:5-2:6 @8..9
+  Number '3' 2:7-2:8 @10..11
+

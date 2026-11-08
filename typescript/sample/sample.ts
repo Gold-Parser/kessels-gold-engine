@@ -3,7 +3,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ConsoleTrace, ParseStatus, Parser } from '../src/index.js';
+import { ConsoleTrace, Lexer, LexStatus, ParseStatus, Parser, SymbolKind, Utf16Text } from '../src/index.js';
 import type { ParseResult, ParseTrace, Token } from '../src/index.js';
 import { createSumGrammar } from './sumGrammar.js';
 
@@ -63,3 +63,68 @@ run('J: syntax error at first token', '+ 1', false);
 run('K: nested comments', '1 /* a /* b */ c */ + 2', true);
 run('L: line comment at EOF', '1 + 2 // no newline', true);
 run('M: lone CR and CRLF line breaks', '1\r+\r\n2', true);
+
+const span = (t: Token): string => `${t.line}:${t.column}-${t.endLine}:${t.endColumn} @${t.offset}..${t.endOffset}`;
+
+function lexLine(status: string, token: Token): string {
+  const text = token.data === null ? '' : ` '${token.dataText}'`;
+  return `${status} ${grammar.symbols[token.symbol].name}${text} ${span(token)}`;
+}
+
+const isEof = (lexer: Lexer, token: Token): boolean => lexer.status === LexStatus.Ok && grammar.symbols[token.symbol].kind === SymbolKind.Eof;
+
+function lexWhole(source: string): string[] {
+  const lexer = new Lexer(grammar, Utf16Text.fromString(source));
+  const lines: string[] = [];
+  for (;;) {
+    const token = lexer.next()!;
+    lines.push(lexLine(lexer.status, token));
+    if (isEof(lexer, token)) return lines;
+  }
+}
+
+function lexChunked(source: string, size: number): string[] {
+  const lexer = Lexer.streaming(grammar);
+  const lines: string[] = [];
+  const drain = (): void => {
+    for (;;) {
+      const token = lexer.next();
+      if (token === null) return;
+      lines.push(lexLine(lexer.status, token));
+      if (isEof(lexer, token)) return;
+    }
+  };
+  for (let start = 0; start < source.length; start += size) {
+    lexer.feed(source.slice(start, start + size));
+    drain();
+  }
+  lexer.finish();
+  drain();
+  return lines;
+}
+
+function dumpSpans(token: Token, depth: number, out: string[]): void {
+  const text = token.isReduction ? '' : ` '${token.dataText}'`;
+  out.push(`${'  '.repeat(depth)}${grammar.symbols[token.symbol].name}${text} ${span(token)}`);
+  for (const child of token.children) dumpSpans(child, depth + 1, out);
+}
+
+const mixed = '40 +\r\n 22 /* a\n b */ + 3 // x\r+ 4';
+process.stdout.write(`== N: lexer-only token list with positions ==\n${lexWhole(mixed).join('\n')}\n\n`);
+
+process.stdout.write('== O: chunked lexing equals whole-text lexing ==\n');
+[mixed, '1 $ 2', '1 + /* never closed', '7 // tail\r\n+ 8'].forEach((source, index) => {
+  const whole = lexWhole(source);
+  let same = true;
+  for (let size = 1; size <= source.length; size++) {
+    same = same && JSON.stringify(lexChunked(source, size)) === JSON.stringify(whole);
+  }
+  process.stdout.write(`input ${index + 1}: ${whole.length} tokens, chunk sizes 1..${source.length} ${same ? 'identical' : 'DIFFER'}\n`);
+  for (const line of whole) if (!line.startsWith('Ok ')) process.stdout.write(`  problem: ${line}\n`);
+});
+process.stdout.write('\n');
+
+process.stdout.write('== P: parse tree spans ==\n');
+const spans: string[] = [];
+dumpSpans(parser.parseString('1 +\n 22 + 3', { trimReductions: true }).token!, 0, spans);
+process.stdout.write(`${spans.join('\n')}\n\n`);

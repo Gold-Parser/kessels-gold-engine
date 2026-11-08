@@ -205,7 +205,8 @@ func (m *LalrMachine) Feed(input *Token) LalrOutcome {
 				continue
 			}
 			n := len(rule.Symbols)
-			red := &Token{ReductionRule: a.Target, Symbol: rule.Head, Children: make([]*Token, n), Line: input.Line, Column: input.Column}
+			red := &Token{ReductionRule: a.Target, Symbol: rule.Head, Children: make([]*Token, n), Line: input.Line, Column: input.Column,
+				Offset: input.Offset, EndLine: input.Line, EndColumn: input.Column, EndOffset: input.Offset}
 			for i := n; i > 0; i-- {
 				e, ok := m.pop()
 				if !ok {
@@ -223,7 +224,10 @@ func (m *LalrMachine) Feed(input *Token) LalrOutcome {
 				}
 				red.Children[i-1] = e.token
 				m.State = e.state
-				red.Line, red.Column = e.token.Line, e.token.Column
+				if i == n {
+					red.EndLine, red.EndColumn, red.EndOffset = e.token.EndLine, e.token.EndColumn, e.token.EndOffset
+				}
+				red.Line, red.Column, red.Offset = e.token.Line, e.token.Column, e.token.Offset
 			}
 			if m.trace != nil {
 				m.tracef("Calling Lalr 1: Lalr=%d Symbol=%s[%d]", m.State, m.name(rule.Head), rule.Head)

@@ -1,6 +1,10 @@
 //! Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006.
 
 /// Output of the parser: a terminal (with data) or a reduction (with children).
+///
+/// `line`/`column` are 1-based and mark the first unit. `offset`/`end_offset` are UTF-16 code-unit indexes from
+/// the start of the input (end exclusive); `end_line`/`end_column` is the position just after the last unit.
+/// A reduction spans its first to its last child (an empty reduction sits at the lookahead).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token<'a> {
     /// Index into `Grammar::rules`; `None` for terminals (C: -1).
@@ -15,17 +19,40 @@ pub struct Token<'a> {
     pub line: usize,
     /// 1-based column.
     pub column: usize,
+    /// UTF-16 code-unit index of the first unit.
+    pub offset: usize,
+    /// Line of the position just after the last unit.
+    pub end_line: usize,
+    /// Column of the position just after the last unit.
+    pub end_column: usize,
+    /// UTF-16 code-unit index just after the last unit.
+    pub end_offset: usize,
 }
 
 impl<'a> Token<'a> {
+    /// A terminal without span information (the end position equals the start).
     pub fn terminal(symbol: usize, data: Option<&'a [u16]>, line: usize, column: usize) -> Self {
+        Self::terminal_span(symbol, data, (line, column, 0), (line, column, 0))
+    }
+
+    /// A terminal with its span; both positions are `(line, column, offset)`.
+    pub fn terminal_span(
+        symbol: usize,
+        data: Option<&'a [u16]>,
+        start: (usize, usize, usize),
+        end: (usize, usize, usize),
+    ) -> Self {
         Self {
             reduction_rule: None,
             children: Vec::new(),
             symbol,
             data,
-            line,
-            column,
+            line: start.0,
+            column: start.1,
+            offset: start.2,
+            end_line: end.0,
+            end_column: end.1,
+            end_offset: end.2,
         }
     }
 

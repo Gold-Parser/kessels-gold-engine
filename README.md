@@ -25,13 +25,19 @@ optional `ParseTrace` sink replacing the `Debug` flag; same numeric enum values 
 Every engine can render a failed parse as a compiler-style message (expected tokens, the source line, a caret under the
 offending token); output is identical in all languages. See `docs/DIAGNOSTICS.md`.
 
+## Token spans, lexer-only and streaming API
+Tokens carry `end_line`/`end_column` and absolute UTF-16 `offset`/`end_offset`. A `Lexer` yields the significant terminals
+without building a tree and can be fed in chunks (`Lexer.streaming`, `feed`, `finish`) with a token stream identical to
+whole-text lexing. The parser itself is built on it. See `docs/LEXER.md` (semantics, per-language names, limits: no push
+parser, views valid until the next `feed`).
+
 ## GOLD templates
 Each language folder has `templates/` with a grammar-table generator and an interpreter skeleton for GOLD Parser Builder
 (`*.pgt`), the counterparts of the C templates. See `docs/TEMPLATES.md` (installation, naming, engine additions, limits).
 
 ## Verification
 `reference-c/` contains the original, unmodified C engine plus hand-built tables and a driver. Its output
-(`docs/expected_output.txt`, 13 cases: trim on/off, nested/line comments, CRLF/CR line counting, Unicode whitespace,
+(`docs/expected_output.txt`, 16 cases A–P: trim on/off, nested/line comments, CRLF/CR line counting, Unicode whitespace,
 all error kinds, full debug trace) is what every port's sample reproduces byte-for-byte. Run `./verify.sh`.
 
 ## Deviations from the C code (intentional)

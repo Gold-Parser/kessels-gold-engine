@@ -14,8 +14,8 @@ import tempfile
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(_HERE), _HERE]  # works with `python3 -I` too
 
-from gold_engine import (ConsoleTrace, Grammar, ParseResult, Parser, ParserOptions,  # noqa: E402
-                         ParseStatus, Token)
+from gold_engine import (ConsoleTrace, Grammar, Lexer, LexStatus, ParseResult, Parser, ParserOptions,  # noqa: E402
+                         ParseStatus, SymbolKind, Token, Utf16Text)
 from sum_grammar import build_sum_grammar  # noqa: E402
 
 
@@ -45,6 +45,54 @@ def report(grammar: Grammar, result: ParseResult) -> None:
     elif result.token is not None:
         print(f"token: '{result.token.data_text}' @{result.token.line}:{result.token.column}")
     print()
+
+
+def span(token: Token) -> str:
+    return f"{token.line}:{token.column}-{token.end_line}:{token.end_column} @{token.offset}..{token.end_offset}"
+
+
+def lex_line(grammar: Grammar, status: LexStatus, token: Token) -> str:
+    text = "" if token.data is None else f" '{token.data_text}'"
+    return f"{status.name.title().replace('_', '')} {grammar.symbols[token.symbol].name}{text} {span(token)}"
+
+
+def lex_whole(grammar: Grammar, source: str) -> list[str]:
+    lexer = Lexer(grammar, Utf16Text.from_string(source))
+    lines: list[str] = []
+    while True:
+        token = lexer.next()
+        lines.append(lex_line(grammar, lexer.status, token))
+        if lexer.status is LexStatus.OK and grammar.symbols[token.symbol].kind is SymbolKind.EOF:
+            return lines
+
+
+def lex_chunked(grammar: Grammar, source: str, size: int) -> list[str]:
+    lexer = Lexer.streaming(grammar)
+    lines: list[str] = []
+
+    def drain() -> None:
+        while True:
+            token = lexer.next()
+            if lexer.status is LexStatus.NEED_MORE:
+                return
+            lines.append(lex_line(grammar, lexer.status, token))
+            if lexer.status is LexStatus.OK and grammar.symbols[token.symbol].kind is SymbolKind.EOF:
+                return
+
+    for start in range(0, len(source), size):
+        lexer.feed(source[start:start + size])
+        drain()
+    lexer.finish()
+    drain()
+    return lines
+
+
+def dump_spans(grammar: Grammar, token: Token, depth: int = 0) -> list[str]:
+    text = "" if token.is_reduction else f" '{token.data_text}'"
+    lines = [f"{'  ' * depth}{grammar.symbols[token.symbol].name}{text} {span(token)}"]
+    for child in token.children:
+        lines += dump_spans(grammar, child, depth + 1)
+    return lines
 
 
 def main() -> None:
@@ -81,6 +129,26 @@ def main() -> None:
     case("K: nested comments", trimmed, "1 /* a /* b */ c */ + 2")
     case("L: line comment at EOF", trimmed, "1 + 2 // no newline")
     case("M: lone CR and CRLF line breaks", trimmed, "1\r+\r\n2")
+
+    mixed = "40 +\r\n 22 /* a\n b */ + 3 // x\r+ 4"
+    print("== N: lexer-only token list with positions ==")
+    print("\n".join(lex_whole(grammar, mixed)))
+    print()
+
+    print("== O: chunked lexing equals whole-text lexing ==")
+    for number, source in enumerate([mixed, "1 $ 2", "1 + /* never closed", "7 // tail\r\n+ 8"], 1):
+        whole = lex_whole(grammar, source)
+        same = all(lex_chunked(grammar, source, size) == whole for size in range(1, len(source) + 1))
+        print(f"input {number}: {len(whole)} tokens, chunk sizes 1..{len(source)} {'identical' if same else 'DIFFER'}")
+        for line in whole:
+            if not line.startswith("Ok "):
+                print(f"  problem: {line}")
+    print()
+
+    print("== P: parse tree spans ==")
+    result = trimmed.parse_string("1 +\n 22 + 3")
+    print("\n".join(dump_spans(grammar, result.token)))
+    print()
 
 
 if __name__ == "__main__":

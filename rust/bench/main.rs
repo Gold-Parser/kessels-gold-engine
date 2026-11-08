@@ -18,7 +18,7 @@ fn main() {
         let start = Instant::now();
         let mut tokenizer = DfaTokenizer::new(&tables, &text);
         let mut count = 0;
-        while tokenizer.next_token().0 != 0 {
+        while tokenizer.next_token().expect("complete").symbol != 0 {
             count += 1;
         }
         tokens = count;

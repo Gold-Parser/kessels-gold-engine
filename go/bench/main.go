@@ -31,7 +31,7 @@ func main() {
 		tk := g.NewDfaTokenizer(tables, text)
 		count := 0
 		for {
-			if _, _, ok := tk.NextToken(); !ok {
+			if t, _ := tk.NextToken(); !t.HasData {
 				break
 			}
 			count++

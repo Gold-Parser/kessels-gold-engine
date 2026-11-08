@@ -6,18 +6,22 @@
 
 #include "kessels/gold/detail/line_builder.hpp"
 #include "kessels/gold/lalr_machine.hpp"
-#include "kessels/gold/tokenizer.hpp"
+#include "kessels/gold/lexer.hpp"
 
 namespace kessels::gold {
 
 namespace {
 
-std::unique_ptr<Token> make_terminal(const ScannedToken& scanned, long line, long column) {
+std::unique_ptr<Token> make_terminal(const ScannedToken& scanned) {
     auto token = std::make_unique<Token>();
     token->symbol = scanned.symbol;
     token->data = scanned.data;
-    token->line = line;
-    token->column = column;
+    token->line = scanned.line;
+    token->column = scanned.column;
+    token->offset = scanned.offset;
+    token->end_line = scanned.end_line;
+    token->end_column = scanned.end_column;
+    token->end_offset = scanned.end_offset;
     return token;
 }
 
@@ -48,56 +52,29 @@ ParseResult Parser::run(TextPtr text, const ParserOptions& options) const {
     if (text->length() == 0) return make_result(ParseStatus::Accept, nullptr, -1, text);
 
     ParseTrace* const trace = options.trace;
-    DfaTokenizer tokenizer(tables_, text->view());
+    Lexer lexer(tables_, text, trace);
     LalrMachine machine(grammar_, *tables_, options.trim_reductions, trace);
-    std::vector<std::unique_ptr<Token>> comment_starts;  // separate from the parse stack
 
     for (;;) {
-        const long line = tokenizer.line();
-        const long column = tokenizer.column();
-        const ScannedToken scanned = tokenizer.next_token();
-        const Symbol& symbol = grammar_.symbols[static_cast<std::size_t>(scanned.symbol)];
-
-        if (!comment_starts.empty()) {  // inside a (nested) block comment
-            switch (symbol.kind) {
-                case SymbolKind::CommentStart:
-                    comment_starts.push_back(make_terminal(scanned, line, column));
-                    break;
-                case SymbolKind::CommentEnd:
-                    comment_starts.pop_back();
-                    break;
-                case SymbolKind::Eof:
-                    return make_result(ParseStatus::CommentError, std::move(comment_starts.back()), -1, text);
-                default:
-                    break;
-            }
-            continue;
-        }
-
-        switch (symbol.kind) {
-            case SymbolKind::CommentStart:
-                detail::trace_line(trace, u"Parse: skipping comment.");
-                comment_starts.push_back(make_terminal(scanned, line, column));
-                continue;
-            case SymbolKind::CommentLine:
-                tokenizer.skip_line_comment();
-                continue;
-            case SymbolKind::Error:
-                return make_result(ParseStatus::LexicalError, make_terminal(scanned, line, column), -1, text);
-            case SymbolKind::WhiteSpace:
-                continue;
-            case SymbolKind::NonTerminal:
-                detail::trace_line(trace, u"Error: tokenizer returned SYMBOLNONTERMINAL '",
-                                   scanned.data.value_or(std::u16string_view(u"(null)")), u"'.");
-                return make_result(ParseStatus::TokenError, make_terminal(scanned, line, column), -1, text);
+        ScannedToken scanned = *lexer.next();  // a whole text is always complete
+        switch (lexer.status()) {
+            case LexStatus::LexicalError:
+                return make_result(ParseStatus::LexicalError, make_terminal(scanned), -1, text);
+            case LexStatus::TokenError:
+                return make_result(ParseStatus::TokenError, make_terminal(scanned), -1, text);
+            case LexStatus::CommentError:  // the lexer's copy dies with it: view the text instead
+                scanned.data = text->slice(static_cast<std::size_t>(scanned.offset),
+                                           static_cast<std::size_t>(scanned.end_offset - scanned.offset));
+                return make_result(ParseStatus::CommentError, make_terminal(scanned), -1, text);
             default:
                 break;
         }
+        const Symbol& symbol = grammar_.symbols[static_cast<std::size_t>(scanned.symbol)];
 
         detail::trace_line(trace, u"Token Read: Lalr=", machine.state(), u" Symbol=", symbol.name, u"[",
                            scanned.symbol, u"] Value='",
                            scanned.data.value_or(std::u16string_view(u"(null)")), u"'");
-        std::unique_ptr<Token> token = make_terminal(scanned, line, column);
+        std::unique_ptr<Token> token = make_terminal(scanned);
         switch (machine.feed(token)) {
             case FeedResult::SyntaxError:
                 return make_result(ParseStatus::SyntaxError, std::move(token), machine.state(), text, machine.error_stack());

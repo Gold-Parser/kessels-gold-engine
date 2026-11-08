@@ -19,6 +19,7 @@ mod enums;
 mod flat_tables;
 mod grammar;
 mod lalr;
+mod lexer;
 mod parser;
 mod text;
 mod token;
@@ -33,6 +34,7 @@ pub use grammar::{
     DfaEdge, DfaState, Grammar, LalrAction, LalrState, Rule, Symbol, EOF_SYMBOL, ERROR_SYMBOL,
 };
 pub use lalr::{Fed, LalrMachine};
+pub use lexer::{LexStatus, Lexer, StreamLexer};
 pub use parser::{ParseOptions, ParseResult, Parser};
 pub use text::Utf16Text;
 pub use token::Token;

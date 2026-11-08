@@ -157,7 +157,9 @@ class LalrMachine:
         if len(self._stack) < count:
             return False
         children: list[Token] = [None] * count  # type: ignore[list-item]
-        reduction = Token(rule_index, rule.head, None, lookahead.line, lookahead.column, children)
+        # An empty reduction sits at the lookahead; otherwise the span is first child .. last child.
+        reduction = Token(rule_index, rule.head, None, lookahead.line, lookahead.column, children,
+                          lookahead.offset, lookahead.line, lookahead.column, lookahead.offset)
         for i in range(count, 0, -1):
             if len(self._stack) <= self._low:
                 self._low = len(self._stack) - 1
@@ -170,8 +172,12 @@ class LalrMachine:
                             f"Lalr={popped_state}")
             children[i - 1] = popped
             self._state = popped_state
+            if i == count:
+                reduction.end_line, reduction.end_column = popped.end_line, popped.end_column
+                reduction.end_offset = popped.end_offset
             reduction.line = popped.line
             reduction.column = popped.column
+            reduction.offset = popped.offset
 
         if trace:
             trace.write(f"Calling Lalr 1: Lalr={self._state} Symbol={self._name(rule.head)}")

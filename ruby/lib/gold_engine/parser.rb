@@ -38,43 +38,17 @@ module GoldEngine
       return result(ParseStatus::ACCEPT, nil, text) if text.length.zero?
 
       symbols = @grammar.symbols
-      tokenizer = DfaTokenizer.new(@tables, text)
+      lexer = Lexer.new(@tables, text, trace: @trace)
       machine = LalrMachine.new(@tables, trim_reductions: @trim, trace: @trace)
-      comment_starts = []
+      failures = { lexical_error: ParseStatus::LEXICAL_ERROR, token_error: ParseStatus::TOKEN_ERROR,
+                   comment_error: ParseStatus::COMMENT_ERROR }
 
       loop do
-        line = tokenizer.line
-        column = tokenizer.column
-        symbol, data = tokenizer.next_token
-        token = Token.new(reduction_rule: -1, symbol: symbol, data: data, line: line, column: column)
-        kind = symbols[symbol].kind
+        token = lexer.next
+        return result(failures.fetch(lexer.status), token, text) unless lexer.status == :ok
 
-        unless comment_starts.empty?
-          case kind
-          when SymbolKind::COMMENT_START then comment_starts << token
-          when SymbolKind::COMMENT_END then comment_starts.pop
-          when SymbolKind::EOF then return result(ParseStatus::COMMENT_ERROR, comment_starts.last, text)
-          end
-          next
-        end
-
-        case kind
-        when SymbolKind::COMMENT_START
-          @trace&.write('Parse: skipping comment.')
-          comment_starts << token
-          next
-        when SymbolKind::COMMENT_LINE
-          tokenizer.skip_line_comment
-          next
-        when SymbolKind::ERROR
-          return result(ParseStatus::LEXICAL_ERROR, token, text)
-        when SymbolKind::WHITE_SPACE
-          next
-        when SymbolKind::NON_TERMINAL
-          @trace&.write("Error: tokenizer returned SYMBOLNONTERMINAL '#{token.data_text}'.")
-          return result(ParseStatus::TOKEN_ERROR, token, text)
-        end
-
+        symbol = token.symbol
+        data = token.data
         @trace&.write("Token Read: Lalr=#{machine.state} Symbol=#{symbols[symbol].name}[#{symbol}] " \
                       "Value='#{data ? token.data_text : '(null)'}'")
 

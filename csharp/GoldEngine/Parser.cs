@@ -28,47 +28,20 @@ public sealed class Parser
         }
 
         var trace = options.Trace;
-        var tokenizer = new DfaTokenizer(_tables, text);
+        var lexer = new Lexer(_tables, text, trace);
         var machine = new LalrMachine(_tables, _grammar, options.TrimReductions, trace);
-        var commentStarts = new List<Token>();
 
         while (true)
         {
-            var token = tokenizer.NextToken();
-            var kind = _grammar.KindOf(token.Symbol);
-
-            if (commentStarts.Count > 0)
+            var token = lexer.Next()!;
+            switch (lexer.Status)
             {
-                switch (kind)
-                {
-                    case SymbolKind.CommentStart:
-                        commentStarts.Add(token);
-                        break;
-                    case SymbolKind.CommentEnd:
-                        commentStarts.RemoveAt(commentStarts.Count - 1);
-                        break;
-                    case SymbolKind.Eof:
-                        return new ParseResult(ParseStatus.CommentError, commentStarts[^1]);
-                }
-                continue;
-            }
-
-            switch (kind)
-            {
-                case SymbolKind.CommentStart:
-                    trace?.Write("Parse: skipping comment.");
-                    commentStarts.Add(token);
-                    continue;
-                case SymbolKind.CommentLine:
-                    tokenizer.SkipLineComment();
-                    continue;
-                case SymbolKind.Error:
+                case LexStatus.LexicalError:
                     return new ParseResult(ParseStatus.LexicalError, token);
-                case SymbolKind.WhiteSpace:
-                    continue;
-                case SymbolKind.NonTerminal:
-                    trace?.Write($"Error: tokenizer returned SYMBOLNONTERMINAL '{token.Data}'.");
+                case LexStatus.TokenError:
                     return new ParseResult(ParseStatus.TokenError, token);
+                case LexStatus.CommentError:
+                    return new ParseResult(ParseStatus.CommentError, token);
             }
 
             trace?.Write($"Token Read: Lalr={machine.State} Symbol={_grammar.NameOf(token.Symbol)}[{token.Symbol}] Value='{(token.Data is { } d ? d.ToString() : "(null)")}'");

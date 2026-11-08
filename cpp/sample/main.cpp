@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "kessels/gold/lexer.hpp"
 #include "kessels/gold/parser.hpp"
 #include "kessels/gold/utf16_text.hpp"
 #include "sum_grammar.hpp"
@@ -70,6 +71,95 @@ ParseResult parse_via_temp_file(const Parser& parser, const std::string& content
     return result;
 }
 
+std::string span(long line, long column, long end_line, long end_column, long offset, long end_offset) {
+    return std::to_string(line) + ":" + std::to_string(column) + "-" + std::to_string(end_line) + ":" +
+           std::to_string(end_column) + " @" + std::to_string(offset) + ".." + std::to_string(end_offset);
+}
+
+std::string lex_line(const Grammar& grammar, LexStatus status, const ScannedToken& t) {
+    std::string text;
+    if (t.data) text = " '" + utf16_to_utf8(*t.data) + "'";
+    return std::string(lex_status_name(status)) + " " +
+           utf16_to_utf8(grammar.symbols[static_cast<std::size_t>(t.symbol)].name) + text + " " +
+           span(t.line, t.column, t.end_line, t.end_column, t.offset, t.end_offset);
+}
+
+bool is_eof(const Grammar& grammar, const Lexer& lexer, const ScannedToken& t) {
+    return lexer.status() == LexStatus::Ok &&
+           grammar.symbols[static_cast<std::size_t>(t.symbol)].kind == SymbolKind::Eof;
+}
+
+std::vector<std::string> lex_whole(const Grammar& grammar, const std::shared_ptr<const FlatTables>& tables,
+                                   const std::u16string& source) {
+    Lexer lexer(tables, Utf16Text::from_string(source));
+    std::vector<std::string> lines;
+    for (;;) {
+        const ScannedToken t = *lexer.next();
+        lines.push_back(lex_line(grammar, lexer.status(), t));
+        if (is_eof(grammar, lexer, t)) return lines;
+    }
+}
+
+void drain(const Grammar& grammar, Lexer& lexer, std::vector<std::string>& lines) {
+    for (;;) {
+        const auto t = lexer.next();
+        if (lexer.status() == LexStatus::NeedMore) return;
+        lines.push_back(lex_line(grammar, lexer.status(), *t));
+        if (is_eof(grammar, lexer, *t)) return;
+    }
+}
+
+std::vector<std::string> lex_chunked(const Grammar& grammar, const std::shared_ptr<const FlatTables>& tables,
+                                     const std::u16string& source, std::size_t size) {
+    Lexer lexer = Lexer::streaming(tables);
+    std::vector<std::string> lines;
+    for (std::size_t start = 0; start < source.size(); start += size) {
+        lexer.feed(std::u16string_view(source).substr(start, size));
+        drain(grammar, lexer, lines);
+    }
+    lexer.finish();
+    drain(grammar, lexer, lines);
+    return lines;
+}
+
+void dump_spans(const Grammar& grammar, const Token& token, int depth) {
+    print(std::string(static_cast<std::size_t>(depth) * 2, ' '));
+    print(grammar.symbols[static_cast<std::size_t>(token.symbol)].name);
+    if (!token.is_reduction()) print(" '" + utf16_to_utf8(token.data.value_or(std::u16string_view())) + "'");
+    print(" " + span(token.line, token.column, token.end_line, token.end_column, token.offset, token.end_offset) + "\n");
+    for (const auto& child : token.children) dump_spans(grammar, *child, depth + 1);
+}
+
+void lexer_cases(const Grammar& grammar, const Parser& parser, const ParserOptions& trim) {
+    const auto tables = std::make_shared<const FlatTables>(grammar);
+    const std::u16string mixed = u"40 +\r\n 22 /* a\n b */ + 3 // x\r+ 4";
+    print("== N: lexer-only token list with positions ==\n");
+    std::string joined;
+    for (const auto& line : lex_whole(grammar, tables, mixed)) joined += (joined.empty() ? "" : "\n") + line;
+    print(joined + "\n\n");
+
+    print("== O: chunked lexing equals whole-text lexing ==\n");
+    const std::u16string sources[] = {mixed, u"1 $ 2", u"1 + /* never closed", u"7 // tail\r\n+ 8"};
+    for (std::size_t index = 0; index < 4; ++index) {
+        const auto whole = lex_whole(grammar, tables, sources[index]);
+        bool same = true;
+        for (std::size_t size = 1; size <= sources[index].size(); ++size) {
+            same = same && lex_chunked(grammar, tables, sources[index], size) == whole;
+        }
+        print("input " + std::to_string(index + 1) + ": " + std::to_string(whole.size()) + " tokens, chunk sizes 1.." +
+              std::to_string(sources[index].size()) + (same ? " identical" : " DIFFER") + "\n");
+        for (const auto& line : whole) {
+            if (!line.starts_with("Ok ")) print("  problem: " + line + "\n");
+        }
+    }
+    print("\n");
+
+    print("== P: parse tree spans ==\n");
+    const ParseResult spans = parser.parse_string(u"1 +\n 22 + 3", trim);
+    dump_spans(grammar, *spans.token, 0);
+    print("\n");
+}
+
 }  // namespace
 
 int main() {
@@ -102,5 +192,6 @@ int main() {
     run("K: nested comments", u"1 /* a /* b */ c */ + 2", on);
     run("L: line comment at EOF", u"1 + 2 // no newline", on);
     run("M: lone CR and CRLF line breaks", u"1\r+\r\n2", on);
+    lexer_cases(grammar, parser, on);
     return 0;
 }

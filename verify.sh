@@ -10,14 +10,14 @@ have ruby && (cd ruby && check ruby ruby -I lib sample/sample.rb) || skip ruby
 have node && (cd javascript && check javascript node sample/sample.js) || skip javascript
 if have npm && have tsc; then (cd typescript && rm -rf "$T/ts" && mkdir -p "$T/ts" && cp -r . "$T/ts/" && cd "$T/ts" && npm install --no-audit --no-fund >/dev/null 2>&1; tsc >/dev/null 2>&1; check typescript node dist/sample/sample.js); else skip typescript; fi
 have php && (cd php && check php php sample/sample.php) || skip php
-if have javac; then mkdir -p "$T/j"; javac -d "$T/j" $(find java -name '*.java') 2>/dev/null; check java java -cp "$T/j" com.kessels.gold.sample.Main; else skip java; fi
+if have javac; then mkdir -p "$T/j"; javac -d "$T/j" $(find java/src -name '*.java') 2>/dev/null; check java java -cp "$T/j" com.kessels.gold.sample.Main; else skip java; fi
 have cargo && (cd rust && CARGO_TARGET_DIR=$T/rt check rust cargo run -q --example sample) || skip rust
 have go && (cd go && GOCACHE=$T/gc check go go run ./cmd/sample) || skip go
 if have g++; then g++ -std=c++20 -O2 -Icpp/include cpp/src/*.cpp cpp/sample/main.cpp -o "$T/cpp" && check cpp "$T/cpp" && g++ -std=c++20 -O2 -Icpp/include cpp/src/*.cpp cpp/sample/calc.cpp -o "$T/calc" && if "$T/calc" --selftest >/dev/null 2>&1; then echo "PASS  cpp-calc (selftest)"; else echo "FAIL  cpp-calc (selftest)"; rc=1; fi; else skip cpp; fi
 if have dotnet; then mkdir -p "$T/empty"; (cd csharp && dotnet build Sample -o "$T/cs" -v q -p:RestoreSources="$T/empty" >/dev/null 2>&1 && check csharp dotnet "$T/cs/Sample.dll"; rm -rf */obj); else skip csharp; fi
 if have fpc; then (cd delphi && fpc -Mdelphiunicode -Fisrc -Fusrc -Fusample -FE"$T" -FU"$T" sample/GoldSample.dpr >/dev/null 2>&1 && check delphi "$T/GoldSample"); else skip delphi; fi
 
-have python3 && (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics >/dev/null 2>&1 && echo 'PASS  python diagnostics unit tests' || { echo 'FAIL  python diagnostics unit tests'; rc=1; })
+have python3 && (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics tests.test_lexer >/dev/null 2>&1 && echo 'PASS  python unit tests (diagnostics, lexer)' || { echo 'FAIL  python unit tests (diagnostics, lexer)'; rc=1; })
 # GOLD Parser Builder templates (*.pgt): expanded for the Calc grammar with tools/pgt/pgt_expand.py, built with the
 # matching engine and diffed against tools/pgt/expected (recorded from the ORIGINAL C templates + C engine).
 if [ "${SKIP_TEMPLATES:-0}" != 1 ]; then

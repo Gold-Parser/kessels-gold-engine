@@ -13,13 +13,39 @@ export class DfaTokenizer {
   readonly #tables: FlatTables;
   readonly #text: Utf16Text;
   #pos = 0;
-  #line = 1;
-  #column = 1;
+  #line: number;
+  #column: number;
+  readonly #base: number;
 
-  /** @param tables compiled once per grammar (a plain Grammar is compiled here) */
-  constructor(tables: FlatTables | Grammar, text: Utf16Text) {
+  /** false means more input may follow, so a token touching the end of the text is not decided yet. */
+  final: boolean;
+
+  /**
+   * @param tables compiled once per grammar (a plain Grammar is compiled here)
+   * @param start position of the first unit of `text` (used when a chunked input continues); `final: false`
+   *   makes nextToken() return null instead of a token that might still grow
+   */
+  constructor(
+    tables: FlatTables | Grammar,
+    text: Utf16Text,
+    { line = 1, column = 1, offset = 0, final = true }: { line?: number; column?: number; offset?: number; final?: boolean } = {},
+  ) {
     this.#tables = tables instanceof FlatTables ? tables : new FlatTables(tables);
     this.#text = text;
+    this.#line = line;
+    this.#column = column;
+    this.#base = offset;
+    this.final = final;
+  }
+
+  /** Absolute index (UTF-16 units) of the next unit to read. */
+  get offset(): number {
+    return this.#base + this.#pos;
+  }
+
+  /** The unconsumed code units (a zero-copy view). */
+  get remaining(): Uint16Array {
+    return this.#text.unitsFrom(this.#pos);
   }
 
   get line(): number {
@@ -30,14 +56,17 @@ export class DfaTokenizer {
     return this.#column;
   }
 
-  /** Scans the next terminal token (EOF has symbol 0 and no data). */
-  nextToken(): Token {
+  /** Scans the next terminal token (EOF has symbol 0 and no data); null when a chunked input must grow first. */
+  nextToken(): Token | null {
     const line = this.#line;
     const column = this.#column;
+    const offset = this.#base + this.#pos;
     const text = this.#text;
     const tables = this.#tables;
     const total = text.length;
-    if (this.#pos >= total) return new Token(-1, [], EOF_SYMBOL, null, line, column);
+    if (this.#pos >= total) {
+      return this.final ? new Token(-1, [], EOF_SYMBOL, null, line, column, offset, line, column, offset) : null;
+    }
 
     let dfa = tables.initialDfaState;
     let length = 0;
@@ -54,24 +83,32 @@ export class DfaTokenizer {
       length++;
     }
 
-    if (tables.dfaAccept(dfa) >= 0) {
-      return new Token(-1, [], tables.dfaAccept(dfa), this.#read(length), line, column);
-    }
-    if (acceptDfa >= 0) {
-      return new Token(-1, [], tables.dfaAccept(acceptDfa), this.#read(acceptLength), line, column);
-    }
-    return new Token(-1, [], ERROR_SYMBOL, this.#read(1), line, column);
+    if (!this.final && this.#pos + length >= total) return null; // the match might still grow
+    if (tables.dfaAccept(dfa) >= 0) return this.#make(tables.dfaAccept(dfa), length, line, column, offset);
+    if (acceptDfa >= 0) return this.#make(tables.dfaAccept(acceptDfa), acceptLength, line, column, offset);
+    return this.#make(ERROR_SYMBOL, 1, line, column, offset);
   }
 
-  /** Skips the rest of the current line including its line break (after a CommentLine symbol). */
-  skipLineComment(): void {
+  #make(symbol: number, count: number, line: number, column: number, offset: number): Token {
+    const data = this.#read(count);
+    return new Token(-1, [], symbol, data, line, column, offset, this.#line, this.#column, this.#base + this.#pos);
+  }
+
+  /**
+   * Skips the rest of the current line including its line break (after a CommentLine symbol). Returns false when
+   * a chunked input ended before the line break (or right after a CR that might be followed by an LF); the units
+   * seen so far are consumed and the call is repeated after more input arrived.
+   */
+  skipLineComment(): boolean {
     const text = this.#text;
     const total = text.length;
     while (this.#pos < total && text.at(this.#pos) !== CR && text.at(this.#pos) !== LF) this.#pos++;
+    if (!this.final && (this.#pos >= total || (text.at(this.#pos) === CR && this.#pos + 1 >= total))) return false;
     if (this.#pos < total && text.at(this.#pos) === CR) this.#pos++;
     if (this.#pos < total && text.at(this.#pos) === LF) this.#pos++;
     this.#line++;
     this.#column = 1;
+    return true;
   }
 
   /** Consumes `count` code units, tracking line/column exactly like the C ReadString(). */

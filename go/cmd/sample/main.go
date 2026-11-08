@@ -6,7 +6,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
+	"unicode/utf16"
 
 	gold "github.com/kessels/goldengine"
 )
@@ -83,4 +85,104 @@ func main() {
 	run("K: nested comments", "1 /* a /* b */ c */ + 2", on)
 	run("L: line comment at EOF", "1 + 2 // no newline", on)
 	run("M: lone CR and CRLF line breaks", "1\r+\r\n2", on)
+
+	lexerCases(g, parser, on)
+}
+
+func span(t *gold.Token) string {
+	return fmt.Sprintf("%d:%d-%d:%d @%d..%d", t.Line, t.Column, t.EndLine, t.EndColumn, t.Offset, t.EndOffset)
+}
+
+func lexLine(g *gold.Grammar, status gold.LexStatus, t *gold.Token) string {
+	text := ""
+	if t.HasData {
+		text = " '" + t.DataText() + "'"
+	}
+	return fmt.Sprintf("%s %s%s %s", status, g.Symbols[t.Symbol].Name, text, span(t))
+}
+
+func isEOF(g *gold.Grammar, l *gold.Lexer, t *gold.Token) bool {
+	return l.Status() == gold.LexOK && g.Symbols[t.Symbol].Kind == gold.SymbolEOF
+}
+
+func lexWhole(g *gold.Grammar, tables *gold.FlatTables, source string) []string {
+	lexer := gold.NewLexer(tables, gold.NewUtf16TextFromString(source), nil)
+	var lines []string
+	for {
+		t := lexer.Next()
+		lines = append(lines, lexLine(g, lexer.Status(), t))
+		if isEOF(g, lexer, t) {
+			return lines
+		}
+	}
+}
+
+func drain(g *gold.Grammar, lexer *gold.Lexer, lines []string) []string {
+	for {
+		t := lexer.Next()
+		if lexer.Status() == gold.LexNeedMore {
+			return lines
+		}
+		lines = append(lines, lexLine(g, lexer.Status(), t))
+		if isEOF(g, lexer, t) {
+			return lines
+		}
+	}
+}
+
+func lexChunked(g *gold.Grammar, tables *gold.FlatTables, source string, size int) []string {
+	units := utf16.Encode([]rune(source))
+	lexer := gold.NewStreamLexer(tables, nil)
+	var lines []string
+	for start := 0; start < len(units); start += size {
+		_ = lexer.FeedUnits(units[start:min(len(units), start+size)])
+		lines = drain(g, lexer, lines)
+	}
+	lexer.Finish()
+	return drain(g, lexer, lines)
+}
+
+func dumpSpans(g *gold.Grammar, t *gold.Token, depth int, sb *strings.Builder) {
+	sb.WriteString(strings.Repeat("  ", depth) + g.Symbols[t.Symbol].Name)
+	if !t.IsReduction() {
+		sb.WriteString(" '" + t.DataText() + "'")
+	}
+	sb.WriteString(" " + span(t) + "\n")
+	for _, c := range t.Children {
+		dumpSpans(g, c, depth+1, sb)
+	}
+}
+
+func lexerCases(g *gold.Grammar, parser *gold.Parser, trim gold.ParserOptions) {
+	tables := gold.NewFlatTables(g)
+	mixed := "40 +\r\n 22 /* a\n b */ + 3 // x\r+ 4"
+	fmt.Print("== N: lexer-only token list with positions ==\n")
+	fmt.Print(strings.Join(lexWhole(g, tables, mixed), "\n") + "\n\n")
+
+	fmt.Print("== O: chunked lexing equals whole-text lexing ==\n")
+	sources := []string{mixed, "1 $ 2", "1 + /* never closed", "7 // tail\r\n+ 8"}
+	for i, source := range sources {
+		whole := lexWhole(g, tables, source)
+		n := len(utf16.Encode([]rune(source)))
+		same := true
+		for size := 1; size <= n; size++ {
+			same = same && slices.Equal(lexChunked(g, tables, source, size), whole)
+		}
+		verdict := "identical"
+		if !same {
+			verdict = "DIFFER"
+		}
+		fmt.Printf("input %d: %d tokens, chunk sizes 1..%d %s\n", i+1, len(whole), n, verdict)
+		for _, line := range whole {
+			if !strings.HasPrefix(line, "Ok ") {
+				fmt.Printf("  problem: %s\n", line)
+			}
+		}
+	}
+	fmt.Print("\n")
+
+	fmt.Print("== P: parse tree spans ==\n")
+	var sb strings.Builder
+	dumpSpans(g, parser.ParseString("1 +\n 22 + 3", trim).Token, 0, &sb)
+	fmt.Print(sb.String() + "\n")
 }

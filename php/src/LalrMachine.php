@@ -179,7 +179,8 @@ final class LalrMachine
             }
 
             $count = count($rule->symbols);
-            $reduction = new Token($target, array_fill(0, $count, $input), $rule->head, null, $input->line, $input->column);
+            $reduction = new Token($target, array_fill(0, $count, $input), $rule->head, null, $input->line, $input->column,
+                $input->offset, $input->line, $input->column, $input->offset);
             for ($i = $count; $i > 0; $i--) {
                 if ($this->stack === []) {
                     return LalrResult::SyntaxError;
@@ -192,8 +193,14 @@ final class LalrMachine
                 }
                 $reduction->children[$i - 1] = $token;
                 $this->state = $poppedState;
+                if ($i === $count) {
+                    $reduction->endLine = $token->endLine;
+                    $reduction->endColumn = $token->endColumn;
+                    $reduction->endOffset = $token->endOffset;
+                }
                 $reduction->line = $token->line;
                 $reduction->column = $token->column;
+                $reduction->offset = $token->offset;
             }
             if ($trace !== null) {
                 $trace->write("Calling Lalr 1: Lalr={$this->state} Symbol={$head}[{$rule->head}]");

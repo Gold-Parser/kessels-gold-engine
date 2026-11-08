@@ -110,8 +110,9 @@ bool LalrMachine::reduce(int rule_index, const Token& input) {
     auto reduction = std::make_unique<Token>();
     reduction->reduction_rule = rule_index;
     reduction->symbol = rule.head;
-    reduction->line = input.line;
-    reduction->column = input.column;
+    reduction->line = reduction->end_line = input.line;
+    reduction->column = reduction->end_column = input.column;
+    reduction->offset = reduction->end_offset = input.offset;
     reduction->children.resize(count);
 
     for (std::size_t i = count; i > 0; --i) {
@@ -132,8 +133,14 @@ bool LalrMachine::reduce(int rule_index, const Token& input) {
             }
         }
         state_ = entry.state_before_shift;
+        if (i == count) {
+            reduction->end_line = popped.end_line;
+            reduction->end_column = popped.end_column;
+            reduction->end_offset = popped.end_offset;
+        }
         reduction->line = popped.line;
         reduction->column = popped.column;
+        reduction->offset = popped.offset;
         reduction->children[i - 1] = std::move(entry.token);
     }
 

@@ -11,6 +11,7 @@ add_library(kessels_gold
     src/console_trace.cpp
     src/flat_tables.cpp
     src/tokenizer.cpp
+    src/lexer.cpp
     src/lalr_machine.cpp
     src/parser.cpp
     src/diagnostics.cpp)

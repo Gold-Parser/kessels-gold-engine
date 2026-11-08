@@ -19,6 +19,9 @@ public sealed class FlatTables
     private readonly int _symbolCount;
     private readonly int[]? _lalrDense;
 
+    /// <summary>The grammar these tables were compiled from.</summary>
+    public Grammar Grammar => _grammar;
+
     public FlatTables(Grammar grammar)
     {
         _grammar = grammar;

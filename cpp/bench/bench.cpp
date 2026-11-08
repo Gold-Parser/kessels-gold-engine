@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
         long count = 0;
         for (;;) {
             const auto scanned = tokenizer.next_token();
-            if (scanned.symbol == 0) break;
+            if (scanned->symbol == 0) break;
             ++count;
         }
         tokens = count;

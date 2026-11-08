@@ -25,8 +25,8 @@ var
   Tokenizer: TDfaTokenizer;
   Parser: TParser;
   Result_: TParseResult;
-  Symbol, Tokens, Rounds, R: Integer;
-  Data: TTextSlice;
+  Tokens, Rounds, R: Integer;
+  Scanned: TScannedToken;
   T, BestLex, BestParse, MB: Double;
 begin
   Rounds := 3;
@@ -46,9 +46,9 @@ begin
     Tokenizer := TDfaTokenizer.Create(Tables, Text);
     Tokens := 0;
     repeat
-      Tokenizer.NextToken(Symbol, Data);
+      Tokenizer.NextToken(Scanned);
       Inc(Tokens);
-    until Symbol = EofSymbolIndex;
+    until Scanned.Symbol = EofSymbolIndex;
     Tokenizer.Free;
     if NowSeconds - T < BestLex then
       BestLex := NowSeconds - T;

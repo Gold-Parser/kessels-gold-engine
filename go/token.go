@@ -5,6 +5,10 @@ package goldengine
 import "unicode/utf16"
 
 // Token is a node of the parse tree. Data is a zero-copy view into the input.
+//
+// Line/Column are 1-based and mark the first unit. Offset/EndOffset are UTF-16 code-unit indexes from the start of
+// the input (end exclusive); EndLine/EndColumn is the position just after the last unit. A reduction spans its
+// first to its last child (an empty reduction sits at the lookahead).
 type Token struct {
 	ReductionRule int // -1 for terminals
 	Children      []*Token
@@ -13,6 +17,10 @@ type Token struct {
 	HasData       bool
 	Line          int
 	Column        int
+	Offset        int
+	EndLine       int
+	EndColumn     int
+	EndOffset     int
 }
 
 // IsReduction reports whether the token is a reduction.

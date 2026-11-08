@@ -8,7 +8,8 @@ use std::fs;
 use std::process;
 
 use gold_engine::{
-    ConsoleTrace, Grammar, ParseOptions, ParseResult, ParseStatus, Parser, Token, Utf16Text,
+    ConsoleTrace, FlatTables, Grammar, LexStatus, Lexer, ParseOptions, ParseResult, ParseStatus, Parser,
+    StreamLexer, SymbolKind, Token, Utf16Text,
 };
 
 fn main() -> std::io::Result<()> {
@@ -69,7 +70,104 @@ fn main() -> std::io::Result<()> {
         "1\r+\r\n2",
         trim(true),
     );
+    lexer_cases(&grammar, &parser, trim(true));
     Ok(())
+}
+
+fn lexer_cases(grammar: &Grammar, parser: &Parser, trim: ParseOptions) {
+    let tables = FlatTables::new(grammar);
+    let mixed = "40 +\r\n 22 /* a\n b */ + 3 // x\r+ 4";
+    println!("== N: lexer-only token list with positions ==");
+    println!("{}\n", lex_whole(grammar, &tables, mixed).join("\n"));
+
+    println!("== O: chunked lexing equals whole-text lexing ==");
+    let sources = [mixed, "1 $ 2", "1 + /* never closed", "7 // tail\r\n+ 8"];
+    for (index, source) in sources.iter().enumerate() {
+        let whole = lex_whole(grammar, &tables, source);
+        let units: Vec<u16> = source.encode_utf16().collect();
+        let same = (1..=units.len()).all(|size| lex_chunked(grammar, &tables, &units, size) == whole);
+        println!(
+            "input {}: {} tokens, chunk sizes 1..{} {}",
+            index + 1,
+            whole.len(),
+            units.len(),
+            if same { "identical" } else { "DIFFER" }
+        );
+        for line in whole.iter().filter(|line| !line.starts_with("Ok ")) {
+            println!("  problem: {line}");
+        }
+    }
+    println!();
+
+    println!("== P: parse tree spans ==");
+    let text = Utf16Text::from_str("1 +\n 22 + 3");
+    let result = parser.parse(&text, trim);
+    dump_spans(grammar, result.token.as_ref().expect("accepted"), 0);
+    println!();
+}
+
+fn span(token: &Token) -> String {
+    format!(
+        "{}:{}-{}:{} @{}..{}",
+        token.line, token.column, token.end_line, token.end_column, token.offset, token.end_offset
+    )
+}
+
+fn lex_line(grammar: &Grammar, status: LexStatus, token: &Token) -> String {
+    let text = token.data_text().map_or(String::new(), |t| format!(" '{t}'"));
+    format!("{} {}{} {}", status.display_name(), grammar.symbol_name(token.symbol), text, span(token))
+}
+
+fn is_eof(grammar: &Grammar, status: LexStatus, token: &Token) -> bool {
+    status == LexStatus::Ok && grammar.symbols[token.symbol].kind == SymbolKind::Eof
+}
+
+fn lex_whole(grammar: &Grammar, tables: &FlatTables, source: &str) -> Vec<String> {
+    let text = Utf16Text::from_str(source);
+    let mut lexer = Lexer::new(tables, &text);
+    let mut lines = Vec::new();
+    loop {
+        let token = lexer.next_token();
+        lines.push(lex_line(grammar, lexer.status(), &token));
+        if is_eof(grammar, lexer.status(), &token) {
+            return lines;
+        }
+    }
+}
+
+fn lex_chunked(grammar: &Grammar, tables: &FlatTables, units: &[u16], size: usize) -> Vec<String> {
+    let mut lexer = StreamLexer::new(tables);
+    let mut lines = Vec::new();
+    for chunk in units.chunks(size) {
+        lexer.feed_units(chunk);
+        drain(grammar, &mut lexer, &mut lines);
+    }
+    lexer.finish();
+    drain(grammar, &mut lexer, &mut lines);
+    lines
+}
+
+fn drain(grammar: &Grammar, lexer: &mut StreamLexer, lines: &mut Vec<String>) {
+    loop {
+        let Some((status, token)) = lexer.next_token() else { return };
+        lines.push(lex_line(grammar, status, &token));
+        if is_eof(grammar, status, &token) {
+            return;
+        }
+    }
+}
+
+fn dump_spans(grammar: &Grammar, token: &Token, depth: usize) {
+    let indent = "  ".repeat(depth);
+    let name = grammar.symbol_name(token.symbol);
+    if token.is_reduction() {
+        println!("{indent}{name} {}", span(token));
+    } else {
+        println!("{indent}{name} '{}' {}", token.data_text().unwrap_or_default(), span(token));
+    }
+    for child in &token.children {
+        dump_spans(grammar, child, depth + 1);
+    }
 }
 
 /// Parses an in-memory string: the text must outlive the tokens that borrow it.

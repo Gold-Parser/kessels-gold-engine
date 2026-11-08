@@ -24,6 +24,9 @@ public final class FlatTables {
     private final int symbolCount;
     private final int[] lalrDense;
 
+    /** The grammar these tables were compiled from. */
+    public Grammar grammar() { return grammar; }
+
     public FlatTables(Grammar grammar) {
         this.grammar = grammar;
         DfaState[] states = grammar.dfaStates();

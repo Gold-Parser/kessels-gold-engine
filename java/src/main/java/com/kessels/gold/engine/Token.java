@@ -5,7 +5,14 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/** Parser output node: a terminal (reductionRule == -1) or a reduction with children. */
+/**
+ * Parser output node: a terminal (reductionRule == -1) or a reduction with children.
+ *
+ * <p>{@link #line()}/{@link #column()} are 1-based and mark the first unit. {@link #offset()}/{@link #endOffset()}
+ * are UTF-16 code-unit indexes from the start of the input (end exclusive); {@link #endLine()}/{@link #endColumn()}
+ * is the position just after the last unit. A reduction spans its first to its last child (an empty reduction sits
+ * at the lookahead).
+ */
 public final class Token {
     public static final int TERMINAL_RULE = -1;
     private static final Token[] NO_CHILDREN = new Token[0];
@@ -16,6 +23,10 @@ public final class Token {
     private int symbol;
     private int line;
     private int column;
+    private int offset;
+    private int endLine;
+    private int endColumn;
+    private int endOffset;
 
     private Token(int reductionRule, Token[] children, int symbol, CharSequence data, int line, int column) {
         this.reductionRule = reductionRule;
@@ -26,12 +37,29 @@ public final class Token {
         this.column = column;
     }
 
+    /** A terminal without span information (the end position equals the start). */
     public static Token terminal(int symbol, CharSequence data, int line, int column) {
-        return new Token(TERMINAL_RULE, NO_CHILDREN, symbol, data, line, column);
+        return terminal(symbol, data, line, column, 0, line, column, 0);
     }
 
-    static Token reduction(int rule, int symbol, int childCount, int line, int column) {
-        return new Token(rule, new Token[childCount], symbol, null, line, column);
+    public static Token terminal(int symbol, CharSequence data, int line, int column, int offset,
+                                 int endLine, int endColumn, int endOffset) {
+        Token token = new Token(TERMINAL_RULE, NO_CHILDREN, symbol, data, line, column);
+        token.offset = offset;
+        token.endLine = endLine;
+        token.endColumn = endColumn;
+        token.endOffset = endOffset;
+        return token;
+    }
+
+    /** A reduction that initially sits at the lookahead (an empty reduction keeps that position). */
+    static Token reduction(int rule, int symbol, int childCount, int line, int column, int offset) {
+        Token token = new Token(rule, new Token[childCount], symbol, null, line, column);
+        token.offset = offset;
+        token.endLine = line;
+        token.endColumn = column;
+        token.endOffset = offset;
+        return token;
     }
 
     public int reductionRule() { return reductionRule; }
@@ -52,12 +80,31 @@ public final class Token {
 
     public int column() { return column; }
 
+    /** UTF-16 code-unit index of the first unit. */
+    public int offset() { return offset; }
+
+    /** Line of the position just after the last unit. */
+    public int endLine() { return endLine; }
+
+    /** Column of the position just after the last unit. */
+    public int endColumn() { return endColumn; }
+
+    /** UTF-16 code-unit index just after the last unit. */
+    public int endOffset() { return endOffset; }
+
     void setSymbol(int symbol) { this.symbol = symbol; }
 
     void setChild(int index, Token child) { children[index] = child; }
 
-    void setPosition(int line, int column) {
-        this.line = line;
-        this.column = column;
+    void setStart(Token first) {
+        this.line = first.line;
+        this.column = first.column;
+        this.offset = first.offset;
+    }
+
+    void setEnd(Token last) {
+        this.endLine = last.endLine;
+        this.endColumn = last.endColumn;
+        this.endOffset = last.endOffset;
     }
 }

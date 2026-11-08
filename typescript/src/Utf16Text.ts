@@ -49,6 +49,11 @@ export class Utf16Text {
     return this.#units[index];
   }
 
+  /** Zero-copy view of all code units from `start` on (used to join chunks). */
+  unitsFrom(start: number): Uint16Array {
+    return this.#units.subarray(start);
+  }
+
   /** Zero-copy view of `length` code units starting at `start`. */
   slice(start: number, length: number): Uint16Array {
     return this.#units.subarray(start, start + length);

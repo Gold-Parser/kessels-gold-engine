@@ -29,44 +29,17 @@ final class Parser
         }
         $trace ??= $this->trace;
         $symbols = $this->grammar->symbols;
-        $tokenizer = new DfaTokenizer($this->tables, $text);
+        $lexer = new Lexer($this->tables, $text, $trace);
         $machine = new LalrMachine($this->tables, $trimReductions ?? $this->trimReductions, $trace);
-        /** @var list<Token> $commentStarts */
-        $commentStarts = [];
 
         while (true) {
-            $token = $tokenizer->nextToken();
-            $kind = $symbols[$token->symbol]->kind;
-
-            if ($commentStarts !== []) {
-                if ($kind === SymbolKind::CommentStart) {
-                    $commentStarts[] = $token;
-                } elseif ($kind === SymbolKind::CommentEnd) {
-                    array_pop($commentStarts);
-                } elseif ($kind === SymbolKind::Eof) {
-                    return new ParseResult(ParseStatus::CommentError, $commentStarts[array_key_last($commentStarts)]);
-                }
-                continue;
-            }
-
-            switch ($kind) {
-                case SymbolKind::CommentStart:
-                    $trace?->write('Parse: skipping comment.');
-                    $commentStarts[] = $token;
-                    continue 2;
-                case SymbolKind::CommentLine:
-                    $tokenizer->skipLineComment();
-                    continue 2;
-                case SymbolKind::Error:
-                    return new ParseResult(ParseStatus::LexicalError, $token);
-                case SymbolKind::WhiteSpace:
-                    continue 2;
-                case SymbolKind::NonTerminal:
-                    $trace?->write("Error: tokenizer returned SYMBOLNONTERMINAL '{$token->dataText()}'.");
-
-                    return new ParseResult(ParseStatus::TokenError, $token);
-                default:
-                    break;
+            $token = $lexer->next();
+            if ($lexer->status !== LexStatus::Ok) {
+                return new ParseResult(match ($lexer->status) {
+                    LexStatus::LexicalError => ParseStatus::LexicalError,
+                    LexStatus::TokenError => ParseStatus::TokenError,
+                    default => ParseStatus::CommentError,
+                }, $token);
             }
 
             if ($trace !== null) {

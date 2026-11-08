@@ -4,12 +4,12 @@ use std::io;
 use std::path::Path;
 
 use crate::flat_tables::FlatTables;
-use crate::enums::{ParseStatus, SymbolKind};
+use crate::enums::ParseStatus;
 use crate::grammar::Grammar;
 use crate::lalr::{Fed, LalrMachine};
+use crate::lexer::{LexStatus, Lexer};
 use crate::text::Utf16Text;
 use crate::token::Token;
-use crate::tokenizer::DfaTokenizer;
 use crate::trace::{ParseTrace, Tracer};
 
 /// Per-call parser options.
@@ -83,56 +83,19 @@ impl<'g> Parser<'g> {
             return ParseResult::new(ParseStatus::Accept, None);
         }
         let grammar = self.grammar;
-        let mut tracer = Tracer::new(options.trace);
-        let mut tokenizer = DfaTokenizer::new(&self.tables, text);
+        let mut lexer = Lexer::with_tracer(&self.tables, text, Tracer::new(options.trace));
         let mut machine = LalrMachine::new(&self.tables, options.trim_reductions);
-        let mut comment_starts: Vec<Token<'a>> = Vec::new();
 
         loop {
-            let (line, column) = (tokenizer.line(), tokenizer.column());
-            let (symbol, data) = tokenizer.next_token();
-            let token = Token::terminal(symbol, data, line, column);
-            let kind = grammar.symbols[symbol].kind;
-
-            if !comment_starts.is_empty() {
-                match kind {
-                    SymbolKind::CommentStart => comment_starts.push(token),
-                    SymbolKind::CommentEnd => {
-                        comment_starts.pop();
-                    }
-                    SymbolKind::Eof => {
-                        return ParseResult::new(ParseStatus::CommentError, comment_starts.pop());
-                    }
-                    _ => {}
-                }
-                continue;
-            }
-
-            match kind {
-                SymbolKind::CommentStart => {
-                    tracer.emit(|| "Parse: skipping comment.".to_string());
-                    comment_starts.push(token);
-                    continue;
-                }
-                SymbolKind::CommentLine => {
-                    tokenizer.skip_line_comment();
-                    continue;
-                }
-                SymbolKind::Error => {
-                    return ParseResult::new(ParseStatus::LexicalError, Some(token));
-                }
-                SymbolKind::WhiteSpace => continue,
-                SymbolKind::NonTerminal => {
-                    tracer.emit(|| {
-                        format!(
-                            "Error: tokenizer returned SYMBOLNONTERMINAL '{}'.",
-                            token.data_text().unwrap_or_default()
-                        )
-                    });
-                    return ParseResult::new(ParseStatus::TokenError, Some(token));
-                }
+            let token = lexer.next_token();
+            let symbol = token.symbol;
+            match lexer.status() {
+                LexStatus::LexicalError => return ParseResult::new(ParseStatus::LexicalError, Some(token)),
+                LexStatus::TokenError => return ParseResult::new(ParseStatus::TokenError, Some(token)),
+                LexStatus::CommentError => return ParseResult::new(ParseStatus::CommentError, Some(token)),
                 _ => {}
             }
+            let tracer = lexer.tracer();
 
             tracer.emit(|| {
                 format!(
@@ -143,7 +106,7 @@ impl<'g> Parser<'g> {
                     token.data_text().unwrap_or_else(|| "(null)".to_string())
                 )
             });
-            match machine.feed(token, &mut tracer) {
+            match machine.feed(token, tracer) {
                 Fed::Consumed => {}
                 Fed::Accepted => {
                     return ParseResult::new(ParseStatus::Accept, machine.into_top());

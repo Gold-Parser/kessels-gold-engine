@@ -39,5 +39,27 @@ Compiler-style error messages (expected tokens, source line, caret): `gold_engin
 ## Performance
 The parser compiles the grammar into flat lookup tables once (`FlatTables`); share one per grammar when using the tokenizer or LALR machine directly. See `docs/PERFORMANCE.md` and run `rust/bench/run.sh`.
 
+## Lexer and streaming
+Tokens carry `end_line`/`end_column` and absolute UTF-16 `offset`/`end_offset`. `Lexer` yields the significant terminals
+(comments and white space skipped) without building a tree, and a streaming lexer accepts the input in chunks with a token
+stream identical to whole-text lexing. The parser reads its tokens through the same class. Details, per-language names
+and limits (no push parser; token views valid until the next `feed`): [`../docs/LEXER.md`](../docs/LEXER.md).
+
+```rust
+let tables = FlatTables::new(&grammar);
+let text = Utf16Text::from_str("1 + 2");
+for token in Lexer::new(&tables, &text) {                  // no tree; spans on every token
+    println!("{:?} {}..{}", token.data_text(), token.offset, token.end_offset);
+}
+
+let mut lexer = StreamLexer::new(&tables);
+for chunk in chunks {
+    lexer.feed(chunk);
+    while let Some((status, token)) = lexer.next_token() { /* token borrows the lexer until dropped */ }
+}
+lexer.finish();
+while let Some((status, token)) = lexer.next_token() { /* ... */ }
+```
+
 ## Exact expected lists
 `format_error` lists exactly the terminals that can follow: `exact_expected_symbols(grammar, &result.lalr_stack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.

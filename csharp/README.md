@@ -61,5 +61,21 @@ Compiler-style error messages (expected tokens, source line, caret): `Diagnostic
 ## Performance
 The parser compiles the grammar into flat lookup tables once (`FlatTables`); share one per grammar when using the tokenizer or LALR machine directly. See `docs/PERFORMANCE.md` and run `csharp/bench/run.sh`.
 
+## Lexer and streaming
+Tokens carry `end_line`/`end_column` and absolute UTF-16 `offset`/`end_offset`. `Lexer` yields the significant terminals
+(comments and white space skipped) without building a tree, and a streaming lexer accepts the input in chunks with a token
+stream identical to whole-text lexing. The parser reads its tokens through the same class. Details, per-language names
+and limits (no push parser; token views valid until the next `feed`): [`../docs/LEXER.md`](../docs/LEXER.md).
+
+```csharp
+foreach (var token in new Lexer(grammar, Utf16Text.FromString("1 + 2")))
+    Console.WriteLine($"{token.DataText()} {token.Offset}..{token.EndOffset}");
+
+var lexer = Lexer.Streaming(grammar);
+foreach (var chunk in chunks) { lexer.Feed(chunk); foreach (var token in lexer) { /* ... */ } }
+lexer.Finish();
+foreach (var token in lexer) { /* ... */ }  // lexer.Status tells why it stopped (LexStatus)
+```
+
 ## Exact expected lists
 `format_error` lists exactly the terminals that can follow: `Diagnostics.ExactExpectedSymbols(grammar, result.LalrStack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.

@@ -133,15 +133,22 @@ module GoldEngine
 
       reduction = Token.new(reduction_rule: rule_index, symbol: rule.head, data: nil,
                             line: lookahead.line, column: lookahead.column,
-                            children: Array.new(count))
+                            children: Array.new(count), offset: lookahead.offset, end_line: lookahead.line,
+                            end_column: lookahead.column, end_offset: lookahead.offset)
       count.downto(1) do |i|
         journal_pop
         popped, popped_state = @stack.pop
         trace_pop(popped, rule.symbols[i - 1], popped_state) if @trace
         reduction.children[i - 1] = popped
         @state = popped_state
+        if i == count
+          reduction.end_line = popped.end_line
+          reduction.end_column = popped.end_column
+          reduction.end_offset = popped.end_offset
+        end
         reduction.line = popped.line
         reduction.column = popped.column
+        reduction.offset = popped.offset
       end
 
       @trace&.write("Calling Lalr 1: Lalr=#{@state} Symbol=#{label(rule.head)}") if @trace

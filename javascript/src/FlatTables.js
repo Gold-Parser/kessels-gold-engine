@@ -45,6 +45,11 @@ export class FlatTables {
     }
   }
 
+  /** The grammar these tables were compiled from. */
+  get grammar() {
+    return this.#grammar;
+  }
+
   get initialDfaState() {
     return this.#grammar.initialDfaState;
   }

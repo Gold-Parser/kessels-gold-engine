@@ -1,12 +1,12 @@
 // Port of the Kessels engine for GOLD, (c) Jeroen C. Kessels, v1.8, 22 March 2006
-import { DfaTokenizer } from './DfaTokenizer.js';
-import { LalrResult, ParseStatus, SymbolKind } from './enums.js';
+import { LalrResult, ParseStatus } from './enums.js';
 import { FlatTables } from './FlatTables.js';
 import type { Grammar } from './Grammar.js';
 import { LalrMachine } from './LalrMachine.js';
+import { Lexer } from './Lexer.js';
+import { LexStatus } from './LexStatus.js';
 import { ParseResult } from './ParseResult.js';
 import type { ParseTrace } from './ParseTrace.js';
-import type { Token } from './Token.js';
 import { Utf16Text } from './Utf16Text.js';
 
 export interface ParserOptions {
@@ -35,40 +35,18 @@ export class Parser {
     if (text.length === 0) return new ParseResult(ParseStatus.Accept);
 
     const symbols = this.#grammar.symbols;
-    const tokenizer = new DfaTokenizer(this.#tables, text);
+    const lexer = new Lexer(this.#tables, text, trace);
     const machine = new LalrMachine(this.#tables, this.#grammar, trimReductions, trace);
-    const commentStarts: Token[] = [];
+    const failures: Record<string, ParseStatus> = {
+      [LexStatus.LexicalError]: ParseStatus.LexicalError,
+      [LexStatus.TokenError]: ParseStatus.TokenError,
+      [LexStatus.CommentError]: ParseStatus.CommentError,
+    };
 
     for (;;) {
-      const token = tokenizer.nextToken();
-      const kind = symbols[token.symbol].kind;
-
-      if (commentStarts.length > 0) {
-        if (kind === SymbolKind.CommentStart) commentStarts.push(token);
-        else if (kind === SymbolKind.CommentEnd) commentStarts.pop();
-        else if (kind === SymbolKind.Eof) {
-          return new ParseResult(ParseStatus.CommentError, commentStarts[commentStarts.length - 1]);
-        }
-        continue;
-      }
-
-      switch (kind) {
-        case SymbolKind.CommentStart:
-          trace?.write('Parse: skipping comment.');
-          commentStarts.push(token);
-          continue;
-        case SymbolKind.CommentLine:
-          tokenizer.skipLineComment();
-          continue;
-        case SymbolKind.Error:
-          return new ParseResult(ParseStatus.LexicalError, token);
-        case SymbolKind.WhiteSpace:
-          continue;
-        case SymbolKind.NonTerminal:
-          trace?.write(`Error: tokenizer returned SYMBOLNONTERMINAL '${token.dataText}'.`);
-          return new ParseResult(ParseStatus.TokenError, token);
-        default:
-          break;
+      const token = lexer.next();
+      if (token === null || lexer.status !== LexStatus.Ok) {
+        return new ParseResult(failures[lexer.status], token);
       }
 
       if (trace) {

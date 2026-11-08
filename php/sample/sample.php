@@ -10,11 +10,15 @@ declare(strict_types=1);
 
 use Kessels\GoldEngine\ConsoleTrace;
 use Kessels\GoldEngine\Grammar;
+use Kessels\GoldEngine\LexStatus;
+use Kessels\GoldEngine\Lexer;
 use Kessels\GoldEngine\ParseResult;
 use Kessels\GoldEngine\ParseStatus;
 use Kessels\GoldEngine\Parser;
+use Kessels\GoldEngine\SymbolKind;
 use Kessels\GoldEngine\Sample\SumGrammar;
 use Kessels\GoldEngine\Token;
+use Kessels\GoldEngine\Utf16Text;
 
 // Tiny PSR-4 autoloader so no composer install is needed.
 spl_autoload_register(static function (string $class): void {
@@ -46,6 +50,73 @@ function dump(Grammar $grammar, Token $token, int $depth): void
         }
     } else {
         echo "$indent$name '{$token->dataText()}' @{$token->line}:{$token->column}\n";
+    }
+}
+
+function span(Token $token): string
+{
+    return "{$token->line}:{$token->column}-{$token->endLine}:{$token->endColumn} @{$token->offset}..{$token->endOffset}";
+}
+
+function lexLine(Grammar $grammar, LexStatus $status, Token $token): string
+{
+    $text = $token->data === null ? '' : " '{$token->dataText()}'";
+
+    return "{$status->value} {$grammar->symbols[$token->symbol]->name}$text " . span($token);
+}
+
+function isEof(Grammar $grammar, Lexer $lexer, Token $token): bool
+{
+    return $lexer->status === LexStatus::Ok && $grammar->symbols[$token->symbol]->kind === SymbolKind::Eof;
+}
+
+/** @return list<string> */
+function lexWhole(Grammar $grammar, string $source): array
+{
+    $lexer = new Lexer($grammar, Utf16Text::fromString($source));
+    $lines = [];
+    while (true) {
+        $token = $lexer->next();
+        $lines[] = lexLine($grammar, $lexer->status, $token);
+        if (isEof($grammar, $lexer, $token)) {
+            return $lines;
+        }
+    }
+}
+
+/** @return list<string> */
+function lexChunked(Grammar $grammar, string $source, int $size): array
+{
+    $lexer = Lexer::streaming($grammar);
+    $lines = [];
+    $drain = static function () use ($grammar, $lexer, &$lines): void {
+        while (true) {
+            $token = $lexer->next();
+            if ($lexer->status === LexStatus::NeedMore) {
+                return;
+            }
+            $lines[] = lexLine($grammar, $lexer->status, $token);
+            if (isEof($grammar, $lexer, $token)) {
+                return;
+            }
+        }
+    };
+    foreach (str_split($source, $size) as $piece) {
+        $lexer->feed($piece);
+        $drain();
+    }
+    $lexer->finish();
+    $drain();
+
+    return $lines;
+}
+
+function dumpSpans(Grammar $grammar, Token $token, int $depth): void
+{
+    $text = $token->isReduction() ? '' : " '{$token->dataText()}'";
+    echo str_repeat('  ', $depth), $grammar->symbols[$token->symbol]->name, $text, ' ', span($token), "\n";
+    foreach ($token->children as $child) {
+        dumpSpans($grammar, $child, $depth + 1);
     }
 }
 
@@ -98,3 +169,26 @@ $run('J: syntax error at first token', '+ 1', false);
 $run('K: nested comments', '1 /* a /* b */ c */ + 2', true);
 $run('L: line comment at EOF', '1 + 2 // no newline', true);
 $run('M: lone CR and CRLF line breaks', "1\r+\r\n2", true);
+
+$mixed = "40 +\r\n 22 /* a\n b */ + 3 // x\r+ 4";
+echo "== N: lexer-only token list with positions ==\n", implode("\n", lexWhole($grammar, $mixed)), "\n\n";
+
+echo "== O: chunked lexing equals whole-text lexing ==\n";
+foreach ([$mixed, '1 $ 2', '1 + /* never closed', "7 // tail\r\n+ 8"] as $index => $source) {
+    $whole = lexWhole($grammar, $source);
+    $same = true;
+    for ($size = 1; $size <= strlen($source); $size++) {
+        $same = $same && lexChunked($grammar, $source, $size) === $whole;
+    }
+    echo 'input ', $index + 1, ': ', count($whole), ' tokens, chunk sizes 1..', strlen($source), ' ', $same ? 'identical' : 'DIFFER', "\n";
+    foreach ($whole as $line) {
+        if (!str_starts_with($line, 'Ok ')) {
+            echo "  problem: $line\n";
+        }
+    }
+}
+echo "\n";
+
+echo "== P: parse tree spans ==\n";
+dumpSpans($grammar, $parser->parse(Utf16Text::fromString("1 +\n 22 + 3"), true)->token, 0);
+echo "\n";
