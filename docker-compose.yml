@@ -1,21 +1,69 @@
-# Run every test locally:
-#   docker compose run --rm verify          # all samples + template/AST tests (./verify.sh)
-#   docker compose run --rm verify bash     # shell inside the toolchain image
-#   SKIP_TEMPLATES=1 docker compose run --rm verify   # samples only
-# Needs network on the first run (the TypeScript sample runs npm install).
-services:
-  verify:
-    build: .
-    image: kessels-gold-engine-test
-    working_dir: /work
-    environment:
-      SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"
-    volumes:
-      - .:/work
-      - nuget-cache:/root/.nuget
-      - go-cache:/root/go
-    command: ["./verify.sh"]
+# One container per language, each running only its own samples and template tests (ONLY=<language> ./verify.sh).
+#   docker compose run --rm rust                  one language
+#   docker compose up --build --abort-on-container-failure   all languages in parallel (output interleaved)
+#   docker compose run --rm --build go bash       shell in an image
+#   SKIP_TEMPLATES=1 docker compose run --rm java  samples only
+# Services: python ruby javascript typescript php java rust go cpp csharp delphi
+# The first TypeScript run needs network (npm install of @types/node); the Go and C# runs may too.
+x-test: &test
+  working_dir: /work
+  volumes:
+    - .:/work
+  command: ["bash", "./verify.sh"]
 
-volumes:
-  nuget-cache:
-  go-cache:
+services:
+  python:
+    <<: *test
+    build: {context: ., dockerfile: docker/python.Dockerfile}
+    image: kessels-gold-python-test
+    environment: {ONLY: python, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  ruby:
+    <<: *test
+    build: {context: ., dockerfile: docker/ruby.Dockerfile}
+    image: kessels-gold-ruby-test
+    environment: {ONLY: ruby, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  javascript:
+    <<: *test
+    build: {context: ., dockerfile: docker/javascript.Dockerfile}
+    image: kessels-gold-javascript-test
+    environment: {ONLY: javascript, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  typescript:
+    <<: *test
+    build: {context: ., dockerfile: docker/typescript.Dockerfile}
+    image: kessels-gold-typescript-test
+    environment: {ONLY: typescript, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  php:
+    <<: *test
+    build: {context: ., dockerfile: docker/php.Dockerfile}
+    image: kessels-gold-php-test
+    environment: {ONLY: php, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  java:
+    <<: *test
+    build: {context: ., dockerfile: docker/java.Dockerfile}
+    image: kessels-gold-java-test
+    environment: {ONLY: java, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  rust:
+    <<: *test
+    build: {context: ., dockerfile: docker/rust.Dockerfile}
+    image: kessels-gold-rust-test
+    environment: {ONLY: rust, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  go:
+    <<: *test
+    build: {context: ., dockerfile: docker/go.Dockerfile}
+    image: kessels-gold-go-test
+    environment: {ONLY: go, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  cpp:
+    <<: *test
+    build: {context: ., dockerfile: docker/cpp.Dockerfile}
+    image: kessels-gold-cpp-test
+    environment: {ONLY: cpp, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  csharp:
+    <<: *test
+    build: {context: ., dockerfile: docker/csharp.Dockerfile}
+    image: kessels-gold-csharp-test
+    environment: {ONLY: csharp, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  delphi:
+    <<: *test
+    build: {context: ., dockerfile: docker/delphi.Dockerfile}
+    image: kessels-gold-delphi-test
+    environment: {ONLY: delphi, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
