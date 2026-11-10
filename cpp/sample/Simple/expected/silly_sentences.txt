@@ -1,0 +1,7 @@
+This game is called "Silly Sentences" and requires two players. Each time a player enters a word, the other cannot look at what they type.
+Player 1, please enter a noun. Player 2, you cannot look.
+Player 2, please enter a verb. Please put it in past tense.
+Player 1, please enter a preposition such as "over" or "around".
+Player 2, please enter a noun.
+Okay. Everyone can look. Click "OK" to see your sentence.
+dog jumped over fence

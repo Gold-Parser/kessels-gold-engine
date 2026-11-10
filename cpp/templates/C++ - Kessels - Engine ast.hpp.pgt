@@ -213,4 +213,4 @@ inline std::unique_ptr<AstNode> make_node(int rule, Span span, std::vector<std::
     return std::move(done.front());
 }
 
-}  // namespace %Name%Ast
+}  // namespace (see the namespace declared at the top of this file)

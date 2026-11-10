@@ -1,0 +1,68 @@
+# Makefile for MinGW-w64 (GCC 10 or newer) on Windows. Run from this folder:
+#
+#     mingw32-make -f makefile.win            build simple.exe
+#     mingw32-make -f makefile.win test       run the six samples (stops at the first failure)
+#     mingw32-make -f makefile.win run FILE=samples\Countdown.txt
+#     mingw32-make -f makefile.win clean
+#
+# It builds the engine sources in ..\..\src together with this folder, into build\.
+# Settings can be given on the command line, for example CXX=x86_64-w64-mingw32-g++ or OPT=-O0.
+
+CXX      ?= g++
+OPT      ?= -O2
+ROOT     := ../..
+BUILD    := build
+EXE      := simple.exe
+CXXFLAGS := -std=c++20 $(OPT) -Wall -Wextra -Wpedantic -I$(ROOT)/include -I. -MMD -MP
+LDFLAGS  := -static            # no libstdc++/libgcc DLLs are needed next to the exe
+
+# Native (backslash) spelling of a path for cmd.exe commands.
+native    = $(subst /,\,$(1))
+MKDIR     = if not exist "$(call native,$(1))" mkdir "$(call native,$(1))"
+RMDIR     = if exist "$(call native,$(1))" rmdir /S /Q "$(call native,$(1))"
+RMFILE    = if exist "$(call native,$(1))" del /Q "$(call native,$(1))"
+
+ENGINE_SRC := $(wildcard $(ROOT)/src/*.cpp)
+ENGINE_OBJ := $(patsubst $(ROOT)/src/%.cpp,$(BUILD)/engine/%.o,$(ENGINE_SRC))
+APP_OBJ    := $(BUILD)/main.o $(BUILD)/real_simple_visitor.o
+SAMPLES    := Countdown have_a_nice_day hello_world miles_Kilometers secret_number silly_sentences
+
+.PHONY: all test run clean help
+all: $(EXE)
+
+$(EXE): $(APP_OBJ) $(ENGINE_OBJ)
+	$(CXX) $(APP_OBJ) $(ENGINE_OBJ) $(LDFLAGS) -o $@
+
+$(BUILD)/%.o: %.cpp | $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/engine/%.o: $(ROOT)/src/%.cpp | $(BUILD)/engine
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD) $(BUILD)/engine:
+	$(call MKDIR,$@)
+
+# Every sample is run with the input file of the same name (inputs\NAME.in) as the keyboard. A sample
+# fails when the interpreter returns a non-zero exit code. Outputs are left in build\out\ for comparison with
+# expected\.
+test: $(EXE) $(addprefix test-,$(SAMPLES))
+	@echo All samples ran.
+
+test-%: $(EXE) | $(BUILD)/out
+	@echo == $*
+	$(EXE) $(call native,samples/$*.txt) < $(call native,inputs/$*.in) > $(call native,$(BUILD)/out/$*.txt)
+
+$(BUILD)/out: | $(BUILD)
+	$(call MKDIR,$@)
+
+run: $(EXE)
+	$(EXE) $(FILE)
+
+clean:
+	$(call RMDIR,$(BUILD))
+	$(call RMFILE,$(EXE))
+
+help:
+	@echo Targets: all test run clean   (run needs FILE=samples\name.txt)
+
+-include $(wildcard $(BUILD)/*.d $(BUILD)/engine/*.d)

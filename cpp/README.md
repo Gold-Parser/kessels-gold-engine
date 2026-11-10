@@ -94,3 +94,7 @@ for (const auto& t : stream) { /* ... */ }      // lex_status_name(stream.status
 ## Error recovery
 
 Report several errors per input by skipping to a synchronizing token: `options.sync_tokens = {u";", u"}"};` then `result.errors`, `result.tree`, `format_errors(...)`. Off unless sync tokens are given. See `../docs/RECOVERY.md`.
+
+## Simple interpreter
+
+`sample/simple/` is a complete interpreter for the Simple grammar built on the typed AST (`RealSimpleVisitor`), with a MinGW `makefile.win`. See `sample/simple/README.md`.

@@ -28,3 +28,8 @@ target_link_libraries(gold_sample PRIVATE kessels_gold)
 # Real-world sample: parser + evaluator for the "Basic Calculator" GOLD grammar.
 add_executable(gold_calc sample/calc.cpp)
 target_link_libraries(gold_calc PRIVATE kessels_gold)
+
+# Real interpreter for the "Simple" grammar (visitor over the typed AST); see sample/simple/README.md.
+add_executable(simple sample/simple/main.cpp sample/simple/real_simple_visitor.cpp)
+target_include_directories(simple PRIVATE sample/simple)
+target_link_libraries(simple PRIVATE kessels_gold)

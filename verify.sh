@@ -29,7 +29,8 @@ sample_rust(){ (cd rust && CARGO_TARGET_DIR=$T/rt check rust cargo run -q --exam
 sample_go(){ (cd go && GOCACHE=$T/gc check go go run ./cmd/sample); }
 sample_cpp(){ g++ -std=c++20 -O2 -Icpp/include cpp/src/*.cpp cpp/sample/main.cpp -o "$T/cpp" && check cpp "$T/cpp" \
   && g++ -std=c++20 -O2 -Icpp/include cpp/src/*.cpp cpp/sample/calc.cpp -o "$T/calc" \
-  && if "$T/calc" --selftest >/dev/null 2>&1; then echo "PASS  cpp-calc (selftest)"; else echo "FAIL  cpp-calc (selftest)"; fail; fi; }
+  && if "$T/calc" --selftest >/dev/null 2>&1; then echo "PASS  cpp-calc (selftest)"; else echo "FAIL  cpp-calc (selftest)"; fail; fi \
+  && if cpp/sample/simple/run_tests.sh >"$T/simple.log" 2>&1; then echo "PASS  cpp-simple (interpreter)"; else cat "$T/simple.log"; echo "FAIL  cpp-simple (interpreter)"; fail; fi; }
 sample_csharp(){ mkdir -p "$T/empty"; (cd csharp && dotnet build Sample -o "$T/cs" -v q -p:RestoreSources="$T/empty" >/dev/null 2>&1 && check csharp dotnet "$T/cs/Sample.dll"; rm -rf */obj); }
 sample_delphi(){ (cd delphi && fpc -Mdelphiunicode -Fisrc -Fusrc -Fusample -FE"$T" -FU"$T" sample/GoldSample.dpr >/dev/null 2>&1 && check delphi "$T/GoldSample"); }
 
