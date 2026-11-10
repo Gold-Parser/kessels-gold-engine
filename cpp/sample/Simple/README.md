@@ -20,6 +20,8 @@ the `C++ - Kessels - Engine ast.hpp` template, execution by `RealSimpleVisitor` 
     simple.exe samples\Countdown.txt
     simple.exe samples\have_a_nice_day.txt < inputs\have_a_nice_day.in
 
+`simple.exe --recover program.txt` reports every error of the file (skipping to the next `display`, `assign`, `while`, `if`, `end` or `else`) and does not run the program. A half-open block can cause an extra report; see `docs/RECOVERY.md`.
+
 Elsewhere: `./run_tests.sh`, or `cmake` in `cpp/` (target `simple`). The parse tree is built with
 `trim_reductions = false`, because the typed AST needs every rule node.
 

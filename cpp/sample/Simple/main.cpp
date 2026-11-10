@@ -1,8 +1,10 @@
 // Simple interpreter: parses a Simple program with the Kessels engine, builds the typed AST and runs it
 // with RealSimpleVisitor.
 //
-//   simple [--pretty-errors=no] <program.txt>
+//   simple [--recover] <program.txt>
 //
+// --recover reports every syntax/lexical error of the file (error recovery: it skips to the next statement
+// keyword) instead of only the first; the program is then not run.
 // `read` takes its input from stdin; everything is UTF-8.
 #include <exception>
 #include <iostream>
@@ -22,11 +24,25 @@
 #endif
 
 int main(int argc, char* argv[]) {
-    if (argc != 2 || std::string_view(argv[1]) == "--help" || std::string_view(argv[1]) == "-h") {
-        std::cerr << "Usage: simple <program-file>\n";
-        return argc == 2 ? 0 : 2;
+    bool recover = false;
+    std::string file_name;
+    bool help = false;
+    int files = 0;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--recover") {
+            recover = true;
+        } else if (arg == "--help" || arg == "-h") {
+            help = true;
+        } else {
+            file_name = argv[i];
+            ++files;
+        }
     }
-    const std::string file_name = argv[1];
+    if (help || files != 1) {
+        std::cerr << "Usage: simple [--recover] <program-file>\n";
+        return help ? 0 : 2;
+    }
 
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);  // the interpreter writes UTF-8
@@ -37,6 +53,12 @@ int main(int argc, char* argv[]) {
     // No trimmed reductions: the typed AST has one node class per rule, so the tree must keep every rule.
     kessels::gold::ParserOptions options;
     options.trim_reductions = false;
+    if (recover) {
+        // Synchronizing tokens: where a statement starts or a block ends.
+        for (const char16_t* name : {u"display", u"assign", u"while", u"if", u"end", u"else"}) {
+            options.sync_tokens.emplace_back(name);
+        }
+    }
 
     kessels::gold::ParseResult result;
     try {
@@ -47,7 +69,8 @@ int main(int argc, char* argv[]) {
     }
 
     if (result.status != kessels::gold::ParseStatus::Accept) {
-        const auto message = kessels::gold::format_error(grammar, result, *result.text, file_name);
+        const auto message = recover ? kessels::gold::format_errors(grammar, result, *result.text, file_name)
+                                     : kessels::gold::format_error(grammar, result, *result.text, file_name);
         std::cerr << (message ? *message : std::string("Could not parse ") + file_name) << '\n';
         return 1;
     }

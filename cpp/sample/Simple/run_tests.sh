@@ -27,4 +27,12 @@ expect_error 'display 1 / 0' 'division by zero'
 expect_error 'if 1 then display 2 end' 'must be a comparison'
 expect_error "display 'a' * 2" "'a' is not a number"
 expect_error 'display 1 read x' 'no more input'
+# --recover: several errors at once, the program is not run
+printf 'display 1 +\ndisplay (2\ndisplay 3 $ 4\nassign = 5\ndisplay 6\n' > "$t/r.txt"
+out="$("$bin" --recover "$t/r.txt" 2>&1 < /dev/null)"; rc=$?
+if [ $rc -eq 1 ] && [[ "$out" == *"5 errors found"* ]]; then echo "  ok    --recover reports 5 errors"; else echo "  FAIL  --recover ($rc: $out)"; fail=1; fi
+out="$("$bin" "$t/r.txt" 2>&1 < /dev/null)"
+if [[ "$out" != *"errors found"* ]]; then echo "  ok    without --recover only the first error"; else echo "  FAIL  no-recover"; fail=1; fi
+printf 'display 1\n' > "$t/g.txt"
+if [ "$("$bin" --recover "$t/g.txt" 2>&1)" = "1" ]; then echo "  ok    --recover on a valid program runs it"; else echo "  FAIL  --recover valid"; fail=1; fi
 [ $fail -eq 0 ] && echo "PASS simple interpreter" || { echo "FAIL simple interpreter"; exit 1; }
