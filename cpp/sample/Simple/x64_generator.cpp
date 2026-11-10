@@ -18,6 +18,15 @@ namespace {
 constexpr int kTagNumber = 1;
 constexpr int kTagString = 2;
 
+/// A line of assembly with a trailing comment in column 40 (gcc -fverbose-asm style).
+std::string annotate(std::string line, const std::string& comment) {
+    if (comment.empty()) return line;
+    constexpr std::size_t kColumn = 40;
+    if (line.size() < kColumn) line.append(kColumn - line.size(), ' ');
+    else line += ' ';
+    return line + "# " + comment;
+}
+
 std::string utf8(const std::u16string& text) { return kessels::gold::utf16_to_utf8(text); }
 
 std::string lower(std::string text) {
@@ -48,7 +57,9 @@ X64Generator::X64Generator(Target target, std::string source_name, std::vector<s
 
 // ------------------------------------------------------------------ output helpers
 
-void X64Generator::emit(const std::string& text) { code_ << "    " << text << '\n'; }
+void X64Generator::emit(const std::string& text, const std::string& comment) {
+    code_ << annotate("    " + text, comment) << '\n';
+}
 void X64Generator::label(const std::string& name) { code_ << name << ":\n"; }
 
 std::string X64Generator::new_label(const char* prefix) { return prefix + std::to_string(label_counter_++); }
@@ -59,20 +70,37 @@ std::string X64Generator::arg_register(int index) const {
     return target_ == Target::Windows ? windows[index] : sysv[index];
 }
 
-void X64Generator::address_into(int arg, const Operand& operand) {
+void X64Generator::address_into(int arg, const Operand& operand, const char* role) {
+    const std::string comment = "&" + operand.text + (*role ? std::string(", ") + role : std::string());
     if (operand.kind == Operand::Kind::Temp) {
-        emit("lea " + arg_register(arg) + ", [rbp-" + std::to_string(16 * (operand.slot + 1)) + "]");
+        emit("lea " + arg_register(arg) + ", [rbp-" + std::to_string(16 * (operand.slot + 1)) + "]", comment);
     } else {
-        label_into(arg, operand.label);
+        label_into(arg, operand.label, comment);
     }
 }
 
-void X64Generator::label_into(int arg, const std::string& symbol) {
-    emit("lea " + arg_register(arg) + ", [rip+" + symbol + "]");
+void X64Generator::label_into(int arg, const std::string& symbol, const std::string& comment) {
+    emit("lea " + arg_register(arg) + ", [rip+" + symbol + "]", comment);
 }
 
-void X64Generator::call(const std::string& function) {
-    emit("call " + function + (target_ == Target::Linux ? "@PLT" : ""));
+void X64Generator::call(const std::string& function, const std::string& comment) {
+    emit("call " + function + (target_ == Target::Linux ? "@PLT" : ""), comment);
+}
+
+std::string X64Generator::source_slice(const AstNode& node) const {
+    const AstNode& first = first_terminal(node);
+    const AstNode* last = &node;
+    while (!last->children.empty()) last = last->children.back().get();
+    const long line = first.span.line;
+    if (last->span.end_line == line && line >= 1 && static_cast<std::size_t>(line) <= source_.size()) {
+        const std::string& text = source_[static_cast<std::size_t>(line) - 1];
+        const long from = first.span.column - 1;
+        const long to = last->span.end_column - 1;
+        if (from >= 0 && to > from && static_cast<std::size_t>(to) <= text.size()) {
+            return text.substr(static_cast<std::size_t>(from), static_cast<std::size_t>(to - from));
+        }
+    }
+    return utf8(node.text());  // no source available: the tokens without blanks
 }
 
 // ------------------------------------------------------------------ data
@@ -83,21 +111,21 @@ std::string X64Generator::variable_label(const std::string& name) {
     return symbol;
 }
 
-std::string X64Generator::string_label(const std::string& text) {
+std::string X64Generator::string_label(const std::string& text, const char* why) {
     const auto it = strings_.find(text);
     if (it != strings_.end()) return it->second;
     const std::string symbol = ".Ls" + std::to_string(strings_.size());
     strings_[text] = symbol;
-    string_defs_.push_back(symbol + ": .asciz " + asm_string(text));
+    string_defs_.push_back(annotate(symbol + ": .asciz " + asm_string(text), why));
     return symbol;
 }
 
-std::string X64Generator::value_constant(const std::string& key, const std::string& definition) {
+std::string X64Generator::value_constant(const std::string& key, const std::string& definition, const std::string& comment) {
     const auto it = constants_.find(key);
     if (it != constants_.end()) return it->second;
     const std::string symbol = ".Lk" + std::to_string(constants_.size());
     constants_[key] = symbol;
-    constant_defs_.push_back(symbol + ":\n    " + definition);
+    constant_defs_.push_back(symbol + ":\n" + annotate("    " + definition, comment));
     return symbol;
 }
 
@@ -117,7 +145,15 @@ std::string X64Generator::position_record(const AstNode& first, const AstNode* s
     positions_[key] = symbol;
     std::string line = symbol + ": .long ";
     for (int i = 0; i < 6; ++i) line += (i ? "," : "") + std::to_string(numbers[i]);
-    position_defs_.push_back(line);
+    std::string comment = "line:column of ";
+    const char* const names[3] = {"first operand", "second operand", "operator"};
+    bool any = false;
+    for (int i = 0; i < 3; ++i) {
+        if (nodes[i] == nullptr) continue;
+        comment += std::string(any ? ", " : "") + names[i] + " " + std::to_string(numbers[2 * i]) + ":" + std::to_string(numbers[2 * i + 1]);
+        any = true;
+    }
+    position_defs_.push_back(annotate(line, comment));
     return symbol;
 }
 
@@ -137,30 +173,49 @@ std::string X64Generator::generate(const AstNode& program) {
     position_defs_.clear();
     temps_in_use_ = max_temps_ = label_counter_ = 0;
 
-    label_into(0, string_label(source_name_));
-    call("sv_init");
+    statement_count_ = 0;
+    label_into(0, string_label(source_name_, "name of the program file, for error messages"), "file name");
+    call("sv_init", "remember it for runtime errors");
     program.accept(*this);
 
     const bool windows = target_ == Target::Windows;
     const int frame = 16 * max_temps_ + 32;  // temporaries, plus the 32 bytes of shadow space the Windows ABI needs
+    const std::string registers = windows ? "rcx, rdx, r8, r9" : "rdi, rsi, rdx, rcx";
     std::ostringstream out;
-    out << "# x86-64 assembly for " << source_name_ << ", written by simple --generate (" << (windows ? "Windows" : "Linux")
-        << " target)\n"
+    out << "    .file \"" << source_name_ << "\"\n"
+        << "# Generated by: simple --generate --target=" << (windows ? "windows" : "linux") << ' ' << source_name_ << '\n'
+        << "# source: " << source_name_ << ", " << source_.size() << " line(s), " << statement_count_ << " statement(s)\n"
+        << "# target: x86-64, " << (windows ? "Microsoft x64 ABI (MinGW-w64, COFF)" : "System V ABI (ELF)")
+        << ", GNU as, Intel syntax\n"
+        << "# options passed: --target=" << (windows ? "windows" : "linux") << " (--generate)\n"
+        << "#\n"
+        << "# Every Simple value is a 16-byte record: 8 bytes tag (1 number, 2 string, 3 True/False, 0 no value yet)\n"
+        << "# and 8 bytes payload. Variables live in .bss (v_<name>), literals in .data (.Lk<n>), the temporaries of\n"
+        << "# an expression in the stack frame (_1, _2, ... at [rbp-16*n]). Each operation is a call of a function of\n"
+        << "# simple_rt.c; the arguments are addresses of these records, passed in " << registers << ".\n"
         << "# Build: " << (windows ? "gcc program.s simple_rt.c -o program.exe" : "gcc program.s simple_rt.c -o program -lm")
-        << "\n    .intel_syntax noprefix\n    .text\n    .globl main\nmain:\n"
-        << "    push rbp\n    mov rbp, rsp\n    sub rsp, " << frame << '\n'
-        << code_.str() << "    xor eax, eax\n    leave\n    ret\n\n";
-
-    out << (windows ? "    .section .rdata,\"dr\"\n" : "    .section .rodata\n");
+        << "\n#\n"
+        << "    .intel_syntax noprefix\n    .text\n    .globl main\n"
+        << (windows ? "" : "    .type main, @function\n") << "main:\n"
+        << annotate("    push rbp", "save the caller's frame pointer") << '\n'
+        << annotate("    mov rbp, rsp", "the temporaries are addressed from rbp") << '\n'
+        << annotate("    sub rsp, " + std::to_string(frame),
+                    "frame: " + std::to_string(max_temps_) + (max_temps_ == 1 ? " temporary" : " temporaries") +
+                        " x 16 bytes + 32 bytes shadow space; rsp stays 16-byte aligned")
+        << '\n'
+        << code_.str() << annotate("    xor eax, eax", "return 0") << "\n    leave\n    ret\n";
+    if (!windows) out << "    .size main, .-main\n";
+    out << "\n# ---- read-only data: strings and the source positions used in runtime error messages\n"
+        << (windows ? "    .section .rdata,\"dr\"\n" : "    .section .rodata\n");
     for (const std::string& line : string_defs_) out << line << '\n';
     out << "    .balign 4\n";
     for (const std::string& line : position_defs_) out << line << '\n';
 
-    out << "\n    .data\n    .balign 16\n";
+    out << "\n# ---- literals (value records)\n    .data\n    .balign 16\n";
     for (const std::string& line : constant_defs_) out << line << '\n';
 
-    out << "\n    .bss\n    .balign 16\n";
-    for (const std::string& symbol : variables_) out << symbol << ": .zero 16\n";
+    out << "\n# ---- variables (tag 0 = no value yet)\n    .bss\n    .balign 16\n";
+    for (const std::string& symbol : variables_) out << annotate(symbol + ": .zero 16", "variable " + symbol.substr(2)) << '\n';
 
     if (!windows) out << "\n    .section .note.GNU-stack,\"\",@progbits\n";
     return out.str();
@@ -171,6 +226,7 @@ std::string X64Generator::generate(const AstNode& program) {
 X64Generator::Operand X64Generator::new_temp() {
     Operand operand;
     operand.slot = temps_in_use_++;
+    operand.text = "_" + std::to_string(operand.slot + 1);
     if (temps_in_use_ > max_temps_) max_temps_ = temps_in_use_;
     return operand;
 }
@@ -186,32 +242,37 @@ X64Generator::Operand X64Generator::evaluate(const AstNode& expression) {
 
 void X64Generator::begin_statement(const AstNode& statement) {
     temps_in_use_ = 0;
+    ++statement_count_;
     const long line = first_terminal(statement).span.line;
-    std::string text = line >= 1 && static_cast<std::size_t>(line) <= source_.size() ? source_[static_cast<std::size_t>(line) - 1] : "";
-    const std::size_t from = text.find_first_not_of(" \t");
-    code_ << "    # line " << line << (from == std::string::npos ? "" : ": " + text.substr(from)) << '\n';
-    call("sv_reset");  // temporary strings of the previous statement
+    const long column = first_terminal(statement).span.column;
+    // like gcc -fverbose-asm: "# file:line:column: the source line"
+    const std::string text = line >= 1 && static_cast<std::size_t>(line) <= source_.size() ? source_[static_cast<std::size_t>(line) - 1] : "";
+    code_ << "    # " << source_name_ << ':' << line << ':' << column << ':' << (text.empty() ? "" : " " + text) << '\n';
+    call("sv_reset", "free the temporary strings of the previous statement");
 }
 
 void X64Generator::branch_if_false(const AstNode& condition, const std::string& target) {
     const Operand value = evaluate(condition);
-    address_into(0, value);
-    label_into(1, position_record(condition, nullptr, nullptr));
-    call("sv_cond");
+    address_into(0, value, "the condition");
+    label_into(1, position_record(condition, nullptr, nullptr), "its position, for the error message");
+    call("sv_cond", "eax = " + source_slice(condition) + " is True");
     emit("test eax, eax");
-    emit("jz " + target);
+    emit("jz " + target, "False: " + std::string(target.rfind(".Lendwhile", 0) == 0 ? "leave the loop" : "skip the block"));
 }
 
 void X64Generator::binary(const AstNode& node, const char* function, bool positions) {
     const Operand left = evaluate(*node.children[0]);
     const Operand right = evaluate(*node.children[2]);
-    const Operand result = new_temp();
-    address_into(0, result);
-    address_into(1, left);
-    address_into(2, right);
-    if (positions) label_into(3, position_record(*node.children[0], node.children[2].get(), node.children[1].get()));
-    call(function);
-    stack_.push_back(result);
+    Operand result = new_temp();
+    address_into(0, result, "result");
+    address_into(1, left, "left operand");
+    address_into(2, right, "right operand");
+    if (positions) {
+        label_into(3, position_record(*node.children[0], node.children[2].get(), node.children[1].get()),
+                   "positions, for the error message");
+    }
+    call(function, result.text + " = " + source_slice(node));
+    stack_.push_back(std::move(result));
 }
 
 void X64Generator::statements(const AstNode& chain) {
@@ -230,27 +291,29 @@ void X64Generator::visit_Ast_Statements2(const Ast_Statements2& node) { statemen
 // <Statement> ::= display <Expression>
 void X64Generator::visit_Ast_Statement_Display(const Ast_Statement_Display& node) {
     begin_statement(node);
-    address_into(0, evaluate(*node.children[1]));
-    call("sv_display");
+    address_into(0, evaluate(*node.children[1]), "the value");
+    call("sv_display", "print " + source_slice(*node.children[1]));
 }
 
 // <Statement> ::= display <Expression> read Id
 void X64Generator::visit_Ast_Statement_Display_Read_Id(const Ast_Statement_Display_Read_Id& node) {
     begin_statement(node);
-    address_into(0, evaluate(*node.children[1]));
-    call("sv_display");
-    label_into(0, variable_label(utf8(node.children[3]->text())));
-    label_into(1, position_record(*node.children[2], nullptr, nullptr));
-    call("sv_read");
+    address_into(0, evaluate(*node.children[1]), "the prompt");
+    call("sv_display", "print " + source_slice(*node.children[1]));
+    const std::string name = utf8(node.children[3]->text());
+    label_into(0, variable_label(name), "&" + lower(name));
+    label_into(1, position_record(*node.children[2], nullptr, nullptr), "position of read, for the error message");
+    call("sv_read", "read a line from the keyboard into " + lower(name));
 }
 
 // <Statement> ::= assign Id '=' <Expression>
 void X64Generator::visit_Ast_Statement_Assign_Id_Eq(const Ast_Statement_Assign_Id_Eq& node) {
     begin_statement(node);
     const Operand value = evaluate(*node.children[3]);
-    label_into(0, variable_label(utf8(node.children[1]->text())));
-    address_into(1, value);
-    call("sv_assign");
+    const std::string name = lower(utf8(node.children[1]->text()));
+    label_into(0, variable_label(name), "&" + name);
+    address_into(1, value, "the value");
+    call("sv_assign", name + " = " + source_slice(*node.children[3]));
 }
 
 // <Statement> ::= while <Expression> do <Statements> end
@@ -261,7 +324,7 @@ void X64Generator::visit_Ast_Statement_While_Do_End(const Ast_Statement_While_Do
     begin_statement(node);
     branch_if_false(*node.children[1], end);
     node.children[3]->accept(*this);
-    emit("jmp " + top);
+    emit("jmp " + top, "test the condition again");
     label(end);
 }
 
@@ -281,7 +344,7 @@ void X64Generator::visit_Ast_Statement_If_Then_Else_End(const Ast_Statement_If_T
     begin_statement(node);
     branch_if_false(*node.children[1], otherwise);
     node.children[3]->accept(*this);
-    emit("jmp " + end);
+    emit("jmp " + end, "done with the then-part");
     label(otherwise);
     node.children[5]->accept(*this);
     label(end);
@@ -304,12 +367,12 @@ void X64Generator::visit_Ast_Mult_Exp_Div(const Ast_Mult_Exp_Div& node) { binary
 // <Negate Exp> ::= '-' <Value>
 void X64Generator::visit_Ast_Negate_Exp_Minus(const Ast_Negate_Exp_Minus& node) {
     const Operand value = evaluate(*node.children[1]);
-    const Operand result = new_temp();
-    address_into(0, result);
-    address_into(1, value);
-    label_into(2, position_record(*node.children[1], nullptr, nullptr));
-    call("sv_neg");
-    stack_.push_back(result);
+    Operand result = new_temp();
+    address_into(0, result, "result");
+    address_into(1, value, "operand");
+    label_into(2, position_record(*node.children[1], nullptr, nullptr), "position, for the error message");
+    call("sv_neg", result.text + " = " + source_slice(node));
+    stack_.push_back(std::move(result));
 }
 
 // <Value> ::= Id : the operand is the variable itself; sv_need stops with the runtime error when it has no value
@@ -318,11 +381,12 @@ void X64Generator::visit_Ast_Value_Id(const Ast_Value_Id& node) {
     Operand variable;
     variable.kind = Operand::Kind::Label;
     variable.label = variable_label(name);
+    variable.text = lower(name);
     address_into(0, variable);
-    label_into(1, position_record(*node.children[0], nullptr, nullptr));
-    label_into(2, string_label(name));
-    call("sv_need");
-    stack_.push_back(variable);
+    label_into(1, position_record(*node.children[0], nullptr, nullptr), "position, for the error message");
+    label_into(2, string_label(name, "name of a variable, for error messages"), "its name as written");
+    call("sv_need", "stop with an error unless " + variable.text + " has a value");
+    stack_.push_back(std::move(variable));
 }
 
 // <Value> ::= StringLiteral   (the token text includes the quotes)
@@ -331,8 +395,9 @@ void X64Generator::visit_Ast_Value_Stringliteral(const Ast_Value_Stringliteral& 
     const std::string body = text.size() >= 2 ? text.substr(1, text.size() - 2) : text;
     Operand constant;
     constant.kind = Operand::Kind::Label;
-    constant.label = value_constant("s:" + body, ".quad " + std::to_string(kTagString) + ", " + string_label(body));
-    stack_.push_back(constant);
+    constant.label = value_constant("s:" + body, ".quad " + std::to_string(kTagString) + ", " + string_label(body), "string " + text);
+    constant.text = text;
+    stack_.push_back(std::move(constant));
 }
 
 // <Value> ::= NumberLiteral
@@ -344,8 +409,10 @@ void X64Generator::visit_Ast_Value_Numberliteral(const Ast_Value_Numberliteral& 
     std::snprintf(hex, sizeof hex, "0x%016llx", static_cast<unsigned long long>(bits));
     Operand constant;
     constant.kind = Operand::Kind::Label;
-    constant.label = value_constant(std::string("n:") + hex, ".quad " + std::to_string(kTagNumber) + ", " + hex);
-    stack_.push_back(constant);
+    const std::string literal = utf8(node.children[0]->text());
+    constant.label = value_constant(std::string("n:") + hex, ".quad " + std::to_string(kTagNumber) + ", " + hex, "number " + literal);
+    constant.text = literal;
+    stack_.push_back(std::move(constant));
 }
 
 }  // namespace simple

@@ -68,6 +68,7 @@ private:
         enum class Kind { Temp, Label } kind{Kind::Temp};
         int slot{0};         ///< Temp: index of the 16-byte slot below rbp
         std::string label;   ///< Label: symbol, addressed rip-relative
+        std::string text;    ///< what it is, for the comments: "_1", "n", "10", "'abc'"
     };
 
     void statements(const SimpleAst::AstNode& chain);
@@ -78,17 +79,20 @@ private:
     void binary(const SimpleAst::AstNode& node, const char* function, bool positions);
 
     // instruction output
-    void emit(const std::string& text);
+    // Like gcc -fverbose-asm, an instruction can carry a comment saying what it means in the source.
+    void emit(const std::string& text, const std::string& comment = "");
     void label(const std::string& name);
-    void address_into(int arg, const Operand& operand);
-    void label_into(int arg, const std::string& symbol);
-    void call(const std::string& function);
+    void address_into(int arg, const Operand& operand, const char* role = "");
+    void label_into(int arg, const std::string& symbol, const std::string& comment = "");
+    void call(const std::string& function, const std::string& comment = "");
+    /// The source text of a node (from its first to its last token).
+    [[nodiscard]] std::string source_slice(const SimpleAst::AstNode& node) const;
     [[nodiscard]] std::string arg_register(int index) const;
 
     // data
     std::string variable_label(const std::string& name);
-    std::string string_label(const std::string& text);
-    std::string value_constant(const std::string& key, const std::string& definition);
+    std::string string_label(const std::string& text, const char* why = "string literal");
+    std::string value_constant(const std::string& key, const std::string& definition, const std::string& comment);
     std::string position_record(const SimpleAst::AstNode& first, const SimpleAst::AstNode* second,
                                 const SimpleAst::AstNode* third);
     std::string new_label(const char* prefix);
@@ -108,6 +112,7 @@ private:
     std::map<std::string, std::string> constants_;  ///< key -> label of a Value in .data
     std::vector<std::string> constant_defs_;        ///< "label: .quad ..." lines
     std::vector<std::string> string_defs_;
+    int statement_count_{0};
     std::map<std::tuple<int, int, int, int, int, int>, std::string> positions_;
     std::vector<std::string> position_defs_;
 };

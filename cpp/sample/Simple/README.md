@@ -70,7 +70,7 @@ record (tag + payload): variables are in `.bss`, literals in `.data`, the tempor
 frame. Each operation is a call to a function of `simple_rt.c` with pointers to those records, so no floating-point
 or struct arguments cross the ABI and the code differs between the targets only in the argument registers
 (`rdi rsi rdx rcx` System V, `rcx rdx r8 r9` Windows) and the 32 bytes of shadow space. `while` and `if` are
-compiled to labels and jumps; each statement starts with a `# line N: source` comment. Runtime errors have the same
+compiled to labels and jumps. The output is annotated like `gcc -fverbose-asm`: a header, a `# file:line:column: source` comment before each statement, and a trailing comment on every instruction saying what it means (`# _1 = n - 1`, `# &n, left operand`, `# print n`, ...; `_1`, `_2` are the stack temporaries); the data sections name their variables, literals and error positions. Runtime errors have the same
 text and position as the interpreter's (`file:line:col: runtime error: ...`, exit code 1).
 
 The arithmetic itself is done in the runtime, not inlined, to keep the exact semantics of the interpreter (number-like
