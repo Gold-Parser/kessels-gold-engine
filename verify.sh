@@ -17,8 +17,8 @@ skip(){ echo "SKIP  $1 (toolchain not found)"; }
 tool_of(){ case $1 in python) echo python3;; javascript) echo node;; typescript) echo tsc;; java) echo javac;; csharp) echo dotnet;; rust) echo cargo;; cpp) echo g++;; delphi) echo fpc;; *) echo "$1";; esac; }
 
 sample_python(){ (cd python && check python env PYTHONPATH=. python3 sample/run_sample.py)
-  (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics tests.test_lexer tests.test_tree >/dev/null 2>&1 \
-    && echo 'PASS  python unit tests (diagnostics, lexer, tree)' || { echo 'FAIL  python unit tests (diagnostics, lexer, tree)'; fail; }); }
+  (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics tests.test_lexer tests.test_tree tests.test_recovery >/dev/null 2>&1 \
+    && echo 'PASS  python unit tests (diagnostics, lexer, tree, recovery)' || { echo 'FAIL  python unit tests (diagnostics, lexer, tree, recovery)'; fail; }); }
 sample_ruby(){ (cd ruby && check ruby ruby -I lib sample/sample.rb); }
 sample_javascript(){ (cd javascript && check javascript node sample/sample.js); }
 sample_typescript(){ have npm || { skip typescript; return; }

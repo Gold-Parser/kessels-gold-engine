@@ -87,6 +87,29 @@ final class Diagnostics
         ));
     }
 
+    /**
+     * All errors of a parse with error recovery (Parser $syncTokens): one formatError() block per error, separated by
+     * blank lines, then "N error(s) found" (plus a note when maxErrors stopped the parse). Without recovered errors this
+     * is formatError() of the result, so it is safe to call on any result.
+     */
+    public static function formatErrors(Grammar $grammar, ParseResult $result, Utf16Text $text, string $sourceName = '<input>'): ?string
+    {
+        if ($result->errors === []) {
+            return self::formatError($grammar, $result, $text, $sourceName);
+        }
+        $blocks = [];
+        foreach ($result->errors as $error) {
+            $blocks[] = self::formatError($grammar, $error, $text, $sourceName);
+        }
+        $count = count($blocks);
+        $summary = $count . ($count === 1 ? ' error found' : ' errors found');
+        if ($result->truncated) {
+            $summary .= " (stopped after $count: too many errors)";
+        }
+
+        return implode("\n\n", $blocks) . "\n\n" . $summary;
+    }
+
     /** Multi-line message for a failed parse, null when the parse was accepted. */
     public static function formatError(Grammar $grammar, ParseResult $result, Utf16Text $text, string $sourceName = '<input>'): ?string
     {

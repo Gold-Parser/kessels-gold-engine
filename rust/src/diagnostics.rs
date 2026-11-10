@@ -51,6 +51,26 @@ pub fn exact_expected_symbols(grammar: &Grammar, lalr_stack: &[usize]) -> Vec<us
         .collect()
 }
 
+/// All errors of a parse with error recovery (`ParseOptions::sync_tokens`): one `format_error` block per error,
+/// separated by blank lines, then `N error(s) found` (plus a note when `max_errors` stopped the parse). Without
+/// recovered errors this is `format_error` of the result, so it is safe to call on any result.
+pub fn format_errors(grammar: &Grammar, result: &ParseResult<'_>, text: &Utf16Text, source_name: &str) -> Option<String> {
+    if result.errors.is_empty() {
+        return format_error(grammar, result, text, source_name);
+    }
+    let blocks: Vec<String> = result
+        .errors
+        .iter()
+        .filter_map(|error| format_error(grammar, error, text, source_name))
+        .collect();
+    let count = blocks.len();
+    let mut summary = format!("{count} {} found", if count == 1 { "error" } else { "errors" });
+    if result.truncated {
+        summary.push_str(&format!(" (stopped after {count}: too many errors)"));
+    }
+    Some(format!("{}\n\n{summary}", blocks.join("\n\n")))
+}
+
 /// Multi-line message for a failed parse, `None` when the parse was accepted.
 pub fn format_error(grammar: &Grammar, result: &ParseResult<'_>, text: &Utf16Text, source_name: &str) -> Option<String> {
     let status = result.status;

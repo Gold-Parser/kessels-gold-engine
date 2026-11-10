@@ -161,7 +161,7 @@ int main(int argc, char* argv[]) {
 ##END-PARAMETERS
     kessels::gold::ParseResult result;
     try {
-        result = kessels::gold::Parser(grammar).parse_file(file_name, ParserOptions{trim_reductions, nullptr});
+        result = kessels::gold::Parser(grammar).parse_file(file_name, ParserOptions{.trim_reductions = trim_reductions});
     } catch (const std::exception&) {
         std::cout << "Could not open input file: " << file_name << '\n';
         return 1;

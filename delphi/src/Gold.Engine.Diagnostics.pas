@@ -22,6 +22,12 @@ function ExactExpectedSymbols(AGrammar: TGrammar; const ALalrStack: TIntArray): 
 function FormatError(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;
   const ASourceName: UnicodeString): UnicodeString;
 
+{ All errors of a parse with error recovery (TParseOptions.SyncTokens): one FormatError block per error, separated by
+  blank lines, then 'N error(s) found' (plus a note when MaxErrors stopped the parse). Without recovered errors this
+  is FormatError of the result, so it is safe to call on any result. }
+function FormatErrors(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;
+  const ASourceName: UnicodeString): UnicodeString;
+
 implementation
 
 uses
@@ -324,6 +330,25 @@ begin
   if HasData then
     Length_ := Token.Data.Count;
   Result := 'error: ' + Message + #10 + Snippet(AText, Token.Line, Token.Column, Length_, Caption, ASourceName);
+end;
+
+function FormatErrors(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;
+  const ASourceName: UnicodeString): UnicodeString;
+var
+  I, Count: Integer;
+begin
+  if AResult.Errors.Count = 0 then
+    Exit(FormatError(AGrammar, AResult, AText, ASourceName));
+  Result := '';
+  for I := 0 to AResult.Errors.Count - 1 do
+    Result := Result + FormatError(AGrammar, AResult.Errors[I], AText, ASourceName) + #10#10;
+  Count := AResult.Errors.Count;
+  if Count = 1 then
+    Result := Result + '1 error found'
+  else
+    Result := Result + IntToStr(Count) + ' errors found';
+  if AResult.Truncated then
+    Result := Result + ' (stopped after ' + IntToStr(Count) + ': too many errors)';
 end;
 
 end.

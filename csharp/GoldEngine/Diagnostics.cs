@@ -77,6 +77,27 @@ public static class Diagnostics
         return [.. terminals.Concat(eof).Where(s => LalrMachine.Accepts(grammar, lalrStack, s))];
     }
 
+    /// <summary>
+    /// All errors of a parse with error recovery (<see cref="ParserOptions.SyncTokens"/>): one <see cref="FormatError"/>
+    /// block per error, separated by blank lines, then "N error(s) found" (plus a note when MaxErrors stopped the
+    /// parse). Without recovered errors this is FormatError of the result, so it is safe to call on any result.
+    /// </summary>
+    public static string? FormatErrors(Grammar grammar, ParseResult result, Utf16Text text, string sourceName = "<input>")
+    {
+        if (result.Errors.Count == 0)
+        {
+            return FormatError(grammar, result, text, sourceName);
+        }
+        int count = result.Errors.Count;
+        string blocks = string.Join("\n\n", result.Errors.Select(e => FormatError(grammar, e, text, sourceName)));
+        string summary = $"{count} {(count == 1 ? "error" : "errors")} found";
+        if (result.Truncated)
+        {
+            summary += $" (stopped after {count}: too many errors)";
+        }
+        return blocks + "\n\n" + summary;
+    }
+
     /// <summary>Multi-line message for a failed parse, null when the parse was accepted.</summary>
     public static string? FormatError(Grammar grammar, ParseResult result, Utf16Text text, string sourceName = "<input>")
     {

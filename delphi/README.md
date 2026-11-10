@@ -101,3 +101,7 @@ for Token in Stream do { ... };            // LexStatusName(Stream.Status) tells
 
 ## Exact expected lists
 `format_error` lists exactly the terminals that can follow: `ExactExpectedSymbols(Grammar, Result.LalrStack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.
+
+## Error recovery
+
+Report several errors per input by skipping to a synchronizing token: `TParseOptions.Make(False).WithSync([';', '}'])` then `Result.Errors`, `Result.Tree`, `FormatErrors(...)`. Off unless sync tokens are given. See `../docs/RECOVERY.md`.

@@ -93,6 +93,61 @@ final class LalrMachine
         return false;
     }
 
+    /** Number of entries on the parse stack. */
+    public function height(): int
+    {
+        return count($this->stack);
+    }
+
+    /**
+     * Dry run: would the terminal $symbol be accepted if the stack were cut to $height entries?
+     * Reductions are followed on a virtual stack; nothing is changed.
+     */
+    public function acceptsAt(int $height, int $symbol): bool
+    {
+        $now = count($this->stack);
+        $rules = $this->grammar->rules;
+        $base = $height;
+        $extra = [];
+        for ($guard = 0; $guard < 10_000; $guard++) { // guards against cyclic (malformed) tables
+            $top = $extra !== [] ? $extra[count($extra) - 1] : ($base < $now ? $this->stack[$base][1] : $this->state);
+            $cell = $this->tables->lalrCell($top, $symbol);
+            if ($cell === 0) {
+                return false;
+            }
+            if (($cell & 7) !== 2) { // not a reduce: shift or accept
+                return true;
+            }
+            $rule = $rules[$cell >> 3];
+            $pops = count($rule->symbols);
+            while ($pops > 0 && $extra !== []) {
+                array_pop($extra);
+                $pops--;
+            }
+            if ($pops > $base) {
+                return false;
+            }
+            $base -= $pops;
+            $below = $extra !== [] ? $extra[count($extra) - 1] : ($base < $now ? $this->stack[$base][1] : $this->state);
+            $goto = $this->tables->lalrCell($below, $rule->head);
+            if ($goto === 0 || ($goto & 7) !== 1 && ($goto & 7) !== 3) {
+                return false;
+            }
+            $extra[] = $goto >> 3;
+        }
+
+        return false;
+    }
+
+    /** Pop the parse stack down to $height entries (the discarded tokens are dropped). */
+    public function truncate(int $height): void
+    {
+        if ($height < count($this->stack)) {
+            $this->state = $this->stack[$height][1];
+            array_splice($this->stack, $height);
+        }
+    }
+
     private static function findAction(Grammar $grammar, int $state, int $symbol): ?LalrAction
     {
         foreach ($grammar->lalrStates[$state]->actions as $action) {

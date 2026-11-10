@@ -111,6 +111,50 @@ class LalrMachine:
             stack.append(goto.target)
         return False
 
+    # -- error recovery ----------------------------------------------------
+
+    @property
+    def height(self) -> int:
+        """Number of entries on the parse stack."""
+        return len(self._stack)
+
+    def accepts_at(self, height: int, symbol: int) -> bool:
+        """Dry run: would the terminal ``symbol`` be accepted if the stack were cut to ``height`` entries?
+        (Reductions are followed on a virtual stack; nothing is changed.)"""
+        stack, tables, rules = self._stack, self._tables, self._grammar.rules
+        count_now = len(stack)
+
+        def state_at(i: int) -> int:
+            return stack[i][1] if i < count_now else self._state
+
+        base, extra = height, []
+        for _ in range(10_000):  # guards against cyclic (malformed) tables
+            top = extra[-1] if extra else state_at(base)
+            cell = tables.lalr_cell(top, symbol)
+            if cell == 0:
+                return False
+            if cell & 7 != ActionKind.REDUCE:
+                return True  # shift or accept
+            rule = rules[cell >> 3]
+            pops = len(rule.symbols)
+            while pops and extra:
+                extra.pop()
+                pops -= 1
+            if pops > base:
+                return False
+            base -= pops
+            goto = tables.lalr_cell(extra[-1] if extra else state_at(base), rule.head)
+            if goto == 0 or goto & 7 not in (ActionKind.SHIFT, ActionKind.GOTO):
+                return False
+            extra.append(goto >> 3)
+        return False
+
+    def truncate(self, height: int) -> None:
+        """Pop the parse stack down to ``height`` entries (the discarded tokens are dropped)."""
+        if height < len(self._stack):
+            self._state = self._stack[height][1]
+            del self._stack[height:]
+
     # -- internals ---------------------------------------------------------
 
     def _advance(self, token: Token, target: int, shift: bool) -> None:

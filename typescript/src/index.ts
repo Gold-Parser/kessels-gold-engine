@@ -15,5 +15,5 @@ export { Lexer } from './Lexer.js';
 export { LexStatus } from './LexStatus.js';
 export { Parser } from './Parser.js';
 export type { ParserOptions } from './Parser.js';
-export { exactExpectedSymbols, expectedSymbols, formatError } from './diagnostics.js';
+export { exactExpectedSymbols, expectedSymbols, formatError, formatErrors } from './diagnostics.js';
 export { FlatTables } from './FlatTables.js';

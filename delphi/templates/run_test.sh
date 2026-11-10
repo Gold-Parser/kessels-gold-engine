@@ -14,4 +14,9 @@ fpc -Mdelphiunicode -Fi"$root/delphi/src" -Fu"$root/delphi/src" -Fu"$work/src" -
 expand "Delphi - Kessels - Engine ast.pas.pgt" CalcAst.pas || { echo "FAIL delphi ast (expand)"; exit 1; }
 cp "$here/ast_test.dpr" "$work/src/AstTest.dpr"
 fpc -Mdelphiunicode -Fi"$root/delphi/src" -Fu"$root/delphi/src" -Fu"$work/src" -FE"$work/out" -FU"$work/out" "$work/src/AstTest.dpr" >"$work/ast_build.log" 2>&1 || { grep -i "error\|fatal" "$work/ast_build.log" | head -20; echo "FAIL delphi ast (build)"; exit 1; }
+# error recovery: the Stmts grammar and its test program
+python3 "$pgt/pgt_expand.py" "$here/Delphi - Kessels - Engine grammar.pas.pgt" "$pgt/stmts_grammar.json" "$work/src/StmtsGrammar.pas" || { echo "FAIL delphi recovery (expand)"; exit 1; }
+cp "$here/recover_test.dpr" "$work/src/RecoverTest.dpr"
+fpc -Mdelphiunicode -Fi"$root/delphi/src" -Fu"$root/delphi/src" -Fu"$work/src" -FE"$work/out" -FU"$work/out" "$work/src/RecoverTest.dpr" >"$work/rec_build.log" 2>&1 || { grep -i "error\|fatal" "$work/rec_build.log" | head -20; echo "FAIL delphi recovery (build)"; exit 1; }
+"$work/out/RecoverTest" >"$work/rec_actual.txt" && diff "$pgt/recover_expected.txt" "$work/rec_actual.txt" && echo "  ok    error recovery (sync tokens)" || { echo "FAIL delphi error recovery"; exit 1; }
 "$work/out/AstTest" >"$work/ast_actual.txt" && diff "$pgt/ast_expected.txt" "$work/ast_actual.txt" && echo "PASS delphi ast" || { echo "FAIL delphi ast"; exit 1; }

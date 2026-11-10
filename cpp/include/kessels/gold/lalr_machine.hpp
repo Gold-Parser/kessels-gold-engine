@@ -34,6 +34,16 @@ public:
     /// (bottom to top); only states are needed, no tokens.
     [[nodiscard]] static bool accepts(const Grammar& grammar, const std::vector<int>& states, int symbol);
 
+    /// Number of entries on the parse stack.
+    [[nodiscard]] std::size_t height() const noexcept { return stack_.size(); }
+
+    /// Dry run: would terminal `symbol` be accepted if the stack were cut to `height` entries? Reductions are
+    /// followed on a virtual stack; nothing is changed.
+    [[nodiscard]] bool accepts_at(std::size_t height, int symbol) const;
+
+    /// Pops the parse stack down to `height` entries (the discarded tokens are freed).
+    void truncate(std::size_t height);
+
     /// Removes and returns the token on top of the stack (the parse root after Accept).
     [[nodiscard]] std::unique_ptr<Token> release_top() noexcept;
 

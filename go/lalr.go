@@ -100,6 +100,68 @@ func (m *LalrMachine) Top() *Token {
 	return m.stack[len(m.stack)-1].token
 }
 
+// Height returns the number of entries on the parse stack.
+func (m *LalrMachine) Height() int { return len(m.stack) }
+
+// AcceptsAt is a dry run: would the terminal symbol be accepted if the stack were cut to height entries?
+// Reductions are followed on a virtual stack; nothing is changed.
+func (m *LalrMachine) AcceptsAt(height, symbol int) bool {
+	now := len(m.stack)
+	stateAt := func(i int) int {
+		if i < now {
+			return m.stack[i].state
+		}
+		return m.State
+	}
+	base := height
+	var extra []int
+	for guard := 0; guard < 10_000; guard++ { // guards against cyclic (malformed) tables
+		top := 0
+		if len(extra) > 0 {
+			top = extra[len(extra)-1]
+		} else {
+			top = stateAt(base)
+		}
+		action, ok := m.tables.lalrAction(top, symbol)
+		if !ok {
+			return false
+		}
+		if action.Kind != ActionReduce {
+			return true // shift or accept
+		}
+		rule := &m.grammar.Rules[action.Target]
+		pops := len(rule.Symbols)
+		for pops > 0 && len(extra) > 0 {
+			extra = extra[:len(extra)-1]
+			pops--
+		}
+		if pops > base {
+			return false
+		}
+		base -= pops
+		below := 0
+		if len(extra) > 0 {
+			below = extra[len(extra)-1]
+		} else {
+			below = stateAt(base)
+		}
+		goTo, ok := m.tables.lalrAction(below, rule.Head)
+		if !ok || (goTo.Kind != ActionShift && goTo.Kind != ActionGoto) {
+			return false
+		}
+		extra = append(extra, goTo.Target)
+	}
+	return false
+}
+
+// Truncate pops the parse stack down to height entries (the discarded tokens are dropped).
+func (m *LalrMachine) Truncate(height int) {
+	if height < len(m.stack) {
+		m.State = m.stack[height].state
+		m.stack = m.stack[:height]
+	}
+}
+
 func (m *LalrMachine) tracef(format string, args ...any) {
 	if m.trace != nil {
 		m.trace.Write(fmt.Sprintf(format, args...))

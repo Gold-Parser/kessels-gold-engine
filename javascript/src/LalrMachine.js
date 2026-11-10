@@ -80,6 +80,55 @@ export class LalrMachine {
     return this.#state;
   }
 
+  /** Number of entries on the parse stack. */
+  get height() {
+    return this.#stack.length;
+  }
+
+  /**
+   * Dry run: would terminal `symbol` be accepted if the stack were cut to `height` entries? Reductions are
+   * followed on a virtual stack; nothing is changed.
+   * @param {number} height
+   * @param {number} symbol
+   * @returns {boolean}
+   */
+  acceptsAt(height, symbol) {
+    const stack = this.#stack;
+    const tables = this.#tables;
+    const rules = this.#grammar.rules;
+    const countNow = stack.length;
+    const stateAt = (i) => (i < countNow ? stack[i].state : this.#state);
+    let base = height;
+    const extra = [];
+    for (let guard = 0; guard < 10000; guard++) { // guards against cyclic (malformed) tables
+      const top = extra.length > 0 ? extra[extra.length - 1] : stateAt(base);
+      const cell = tables.lalrCell(top, symbol);
+      if (cell === 0) return false;
+      if ((cell & 7) !== ActionKind.Reduce) return true; // shift or accept
+      const rule = rules[cell >> 3];
+      let pops = rule.symbols.length;
+      while (pops > 0 && extra.length > 0) {
+        extra.pop();
+        pops--;
+      }
+      if (pops > base) return false;
+      base -= pops;
+      const go = tables.lalrCell(extra.length > 0 ? extra[extra.length - 1] : stateAt(base), rule.head);
+      const goKind = go & 7;
+      if (go === 0 || (goKind !== ActionKind.Shift && goKind !== ActionKind.Goto)) return false;
+      extra.push(go >> 3);
+    }
+    return false;
+  }
+
+  /** Pops the parse stack down to `height` entries (the discarded tokens are dropped). */
+  truncate(height) {
+    if (height < this.#stack.length) {
+      this.#state = this.#stack[height].state;
+      this.#stack.length = height;
+    }
+  }
+
   /** Top of the parse stack, or null when empty. */
   top() {
     return this.#stack.length === 0 ? null : this.#stack[this.#stack.length - 1].token;

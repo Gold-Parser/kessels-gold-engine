@@ -33,6 +33,8 @@ parser, views valid until the next `feed`).
 
 **Tree utilities and typed AST.** An add-on module per language (nothing in the core) offers walk, visit, search, text and S-expressions for the parse tree, and one extra `.pgt` per language generates a class per rule plus a visitor (`build_ast`). See `docs/TREE.md` (names per language, S-expression format, limits).
 
+**Error recovery.** Name some synchronizing tokens (`;`, `}`) in the parser options and a parse reports several errors per input instead of stopping at the first: `errors`, `tree`, `format_errors`. Off by default, nothing in the tables changes. See `docs/RECOVERY.md` (algorithm, API per language, limits).
+
 ## GOLD templates
 Each language folder has `templates/` with a grammar-table generator and an interpreter skeleton for GOLD Parser Builder
 (`*.pgt`), the counterparts of the C templates. See `docs/TEMPLATES.md` (installation, naming, engine additions, limits).

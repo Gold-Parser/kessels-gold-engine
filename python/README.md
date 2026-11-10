@@ -64,3 +64,7 @@ for token in lexer: ...                                           # the rest; le
 
 ## Exact expected lists
 `format_error` lists exactly the terminals that can follow: `exact_expected_symbols(grammar, result.lalr_stack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.
+
+## Error recovery
+
+Report several errors per input by skipping to a synchronizing token: `Parser(grammar, ParserOptions(sync_tokens=(";", "}")))` then `result.errors`, `result.tree`, `format_errors(grammar, result, text)`. Off unless sync tokens are given. See `../docs/RECOVERY.md`.

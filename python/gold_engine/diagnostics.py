@@ -79,6 +79,20 @@ def format_error(grammar: Grammar, result: ParseResult, text: Utf16Text, source_
     return "\n".join([f"error: {message}"] + _snippet(text, token.line, token.column, length, label, source_name))
 
 
+def format_errors(grammar: Grammar, result: ParseResult, text: Utf16Text, source_name: str = "<input>") -> str | None:
+    """All errors of a parse with error recovery (``ParserOptions.sync_tokens``): one :func:`format_error` block per
+    error, separated by blank lines, then ``N error(s) found`` (plus a note when ``max_errors`` stopped the parse).
+    Without recovered errors this is :func:`format_error` of the result, so it is safe to call on any result."""
+    if not result.errors:
+        return format_error(grammar, result, text, source_name)
+    blocks = [format_error(grammar, error, text, source_name) for error in result.errors]
+    count = len(blocks)
+    summary = f"{count} error{'s' if count != 1 else ''} found"
+    if result.truncated:
+        summary += f" (stopped after {count}: too many errors)"
+    return "\n\n".join(blocks) + "\n\n" + summary
+
+
 def _name(grammar: Grammar, symbol: int) -> str:
     entry = grammar.symbols[symbol]
     return "end of input" if entry.kind is SymbolKind.EOF else f"`{entry.name}`"

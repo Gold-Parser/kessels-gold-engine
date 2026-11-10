@@ -85,6 +85,25 @@ export function formatError(grammar, result, text, sourceName = '<input>') {
   return [`error: ${message}`, ...snippet(text, token.line, token.column, length, label, sourceName)].join('\n');
 }
 
+/**
+ * All errors of a parse with error recovery (Parser option syncTokens): one formatError block per error, separated by
+ * blank lines, then `N error(s) found` (plus a note when maxErrors stopped the parse). Without recovered errors this
+ * is formatError of the result, so it is safe to call on any result.
+ * @param {import('./Grammar.js').Grammar} grammar
+ * @param {import('./ParseResult.js').ParseResult} result
+ * @param {import('./Utf16Text.js').Utf16Text} text
+ * @param {string} [sourceName]
+ * @returns {string | null}
+ */
+export function formatErrors(grammar, result, text, sourceName = '<input>') {
+  if (result.errors.length === 0) return formatError(grammar, result, text, sourceName);
+  const blocks = result.errors.map((error) => formatError(grammar, error, text, sourceName));
+  const count = blocks.length;
+  let summary = `${count} error${count !== 1 ? 's' : ''} found`;
+  if (result.truncated) summary += ` (stopped after ${count}: too many errors)`;
+  return `${blocks.join('\n\n')}\n\n${summary}`;
+}
+
 function symbolName(grammar, symbol) {
   const entry = grammar.symbols[symbol];
   return entry.kind === SymbolKind.Eof ? 'end of input' : `\`${entry.name}\``;

@@ -88,6 +88,64 @@ public final class LalrMachine {
 
     public int state() { return state; }
 
+    // -- error recovery ----------------------------------------------------
+
+    /** Number of entries on the parse stack. */
+    public int height() { return depth; }
+
+    /**
+     * Dry run: would terminal {@code symbol} be accepted if the stack were cut to {@code height} entries?
+     * Reductions are followed on a virtual stack; nothing is changed.
+     */
+    public boolean acceptsAt(int height, int symbol) {
+        int[] extra = new int[16];
+        int extraSize = 0;
+        int base = height;
+        for (int guard = 0; guard < 10_000; guard++) { // guards against cyclic (malformed) tables
+            int top = extraSize > 0 ? extra[extraSize - 1] : stateAt(base);
+            int cell = tables.lalrCell(top, symbol);
+            if (cell == 0) {
+                return false;
+            }
+            if ((cell & 7) != FlatTables.KIND_REDUCE) {
+                return true; // shift or accept
+            }
+            Rule rule = grammar.rules()[cell >> 3];
+            int pops = rule.symbols().length;
+            while (pops > 0 && extraSize > 0) {
+                extraSize--;
+                pops--;
+            }
+            if (pops > base) {
+                return false;
+            }
+            base -= pops;
+            int go = tables.lalrCell(extraSize > 0 ? extra[extraSize - 1] : stateAt(base), rule.head());
+            int kind = go & 7;
+            if (go == 0 || (kind != FlatTables.KIND_SHIFT && kind != FlatTables.KIND_GOTO)) {
+                return false;
+            }
+            if (extraSize == extra.length) {
+                extra = java.util.Arrays.copyOf(extra, extraSize * 2);
+            }
+            extra[extraSize++] = go >> 3;
+        }
+        return false;
+    }
+
+    private int stateAt(int index) { return index < depth ? statesBeforeShift[index] : state; }
+
+    /** Pops the parse stack down to {@code height} entries (the discarded tokens are dropped). */
+    public void truncate(int height) {
+        if (height < depth) {
+            state = statesBeforeShift[height];
+            for (int i = height; i < depth; i++) {
+                tokens[i] = null;
+            }
+            depth = height;
+        }
+    }
+
     /** Token on top of the parse stack, or null when the stack is empty. */
     public Token top() { return depth == 0 ? null : tokens[depth - 1]; }
 

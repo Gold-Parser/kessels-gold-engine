@@ -1,0 +1,920 @@
+{
+ "parameters": {
+  "Name": "Stmts",
+  "Author": "Kessels engine tests",
+  "Version": "0.01",
+  "About": "Statements grammar for the error-recovery tests",
+  "CaseSensitive": "False",
+  "StartSymbol": 12
+ },
+ "symbols": [
+  {
+   "kind": 3,
+   "name": "EOF"
+  },
+  {
+   "kind": 7,
+   "name": "Error"
+  },
+  {
+   "kind": 2,
+   "name": "Whitespace"
+  },
+  {
+   "kind": 1,
+   "name": "Number"
+  },
+  {
+   "kind": 1,
+   "name": "+"
+  },
+  {
+   "kind": 1,
+   "name": "-"
+  },
+  {
+   "kind": 1,
+   "name": "*"
+  },
+  {
+   "kind": 1,
+   "name": "("
+  },
+  {
+   "kind": 1,
+   "name": ")"
+  },
+  {
+   "kind": 1,
+   "name": ";"
+  },
+  {
+   "kind": 1,
+   "name": "{"
+  },
+  {
+   "kind": 1,
+   "name": "}"
+  },
+  {
+   "kind": 0,
+   "name": "Program"
+  },
+  {
+   "kind": 0,
+   "name": "Stmts"
+  },
+  {
+   "kind": 0,
+   "name": "Stmt"
+  },
+  {
+   "kind": 0,
+   "name": "Expr"
+  },
+  {
+   "kind": 0,
+   "name": "Term"
+  },
+  {
+   "kind": 0,
+   "name": "Factor"
+  }
+ ],
+ "dfa": {
+  "initial": 0,
+  "states": [
+   {
+    "accept": -1,
+    "edges": [
+     {
+      "target": 1,
+      "charset": 0
+     },
+     {
+      "target": 2,
+      "charset": 1
+     },
+     {
+      "target": 3,
+      "charset": 2
+     },
+     {
+      "target": 4,
+      "charset": 3
+     },
+     {
+      "target": 5,
+      "charset": 4
+     },
+     {
+      "target": 6,
+      "charset": 5
+     },
+     {
+      "target": 7,
+      "charset": 6
+     },
+     {
+      "target": 8,
+      "charset": 7
+     },
+     {
+      "target": 9,
+      "charset": 8
+     },
+     {
+      "target": 10,
+      "charset": 9
+     }
+    ]
+   },
+   {
+    "accept": 3,
+    "edges": [
+     {
+      "target": 1,
+      "charset": 0
+     }
+    ]
+   },
+   {
+    "accept": 2,
+    "edges": [
+     {
+      "target": 2,
+      "charset": 1
+     }
+    ]
+   },
+   {
+    "accept": 4,
+    "edges": []
+   },
+   {
+    "accept": 5,
+    "edges": []
+   },
+   {
+    "accept": 6,
+    "edges": []
+   },
+   {
+    "accept": 7,
+    "edges": []
+   },
+   {
+    "accept": 8,
+    "edges": []
+   },
+   {
+    "accept": 9,
+    "edges": []
+   },
+   {
+    "accept": 10,
+    "edges": []
+   },
+   {
+    "accept": 11,
+    "edges": []
+   }
+  ]
+ },
+ "rules": [
+  {
+   "head": 12,
+   "symbols": [
+    13
+   ],
+   "description": "<Program> ::= <Stmts>"
+  },
+  {
+   "head": 13,
+   "symbols": [
+    13,
+    14
+   ],
+   "description": "<Stmts> ::= <Stmts> <Stmt>"
+  },
+  {
+   "head": 13,
+   "symbols": [
+    14
+   ],
+   "description": "<Stmts> ::= <Stmt>"
+  },
+  {
+   "head": 14,
+   "symbols": [
+    15,
+    9
+   ],
+   "description": "<Stmt> ::= <Expr> ;"
+  },
+  {
+   "head": 14,
+   "symbols": [
+    10,
+    13,
+    11
+   ],
+   "description": "<Stmt> ::= { <Stmts> }"
+  },
+  {
+   "head": 15,
+   "symbols": [
+    15,
+    4,
+    16
+   ],
+   "description": "<Expr> ::= <Expr> + <Term>"
+  },
+  {
+   "head": 15,
+   "symbols": [
+    15,
+    5,
+    16
+   ],
+   "description": "<Expr> ::= <Expr> - <Term>"
+  },
+  {
+   "head": 15,
+   "symbols": [
+    16
+   ],
+   "description": "<Expr> ::= <Term>"
+  },
+  {
+   "head": 16,
+   "symbols": [
+    16,
+    6,
+    17
+   ],
+   "description": "<Term> ::= <Term> * <Factor>"
+  },
+  {
+   "head": 16,
+   "symbols": [
+    17
+   ],
+   "description": "<Term> ::= <Factor>"
+  },
+  {
+   "head": 17,
+   "symbols": [
+    3
+   ],
+   "description": "<Factor> ::= Number"
+  },
+  {
+   "head": 17,
+   "symbols": [
+    7,
+    15,
+    8
+   ],
+   "description": "<Factor> ::= ( <Expr> )"
+  }
+ ],
+ "lalr": {
+  "initial": 0,
+  "states": [
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 10,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 4
+    },
+    {
+     "symbol": 14,
+     "action": 3,
+     "value": 5
+    },
+    {
+     "symbol": 15,
+     "action": 3,
+     "value": 6
+    },
+    {
+     "symbol": 16,
+     "action": 3,
+     "value": 7
+    },
+    {
+     "symbol": 17,
+     "action": 3,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 10
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 10
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 10
+    },
+    {
+     "symbol": 8,
+     "action": 2,
+     "value": 10
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 10
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 15,
+     "action": 3,
+     "value": 9
+    },
+    {
+     "symbol": 16,
+     "action": 3,
+     "value": 7
+    },
+    {
+     "symbol": 17,
+     "action": 3,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 10,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 13,
+     "action": 3,
+     "value": 10
+    },
+    {
+     "symbol": 14,
+     "action": 3,
+     "value": 5
+    },
+    {
+     "symbol": 15,
+     "action": 3,
+     "value": 6
+    },
+    {
+     "symbol": 16,
+     "action": 3,
+     "value": 7
+    },
+    {
+     "symbol": 17,
+     "action": 3,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 4,
+     "value": 0
+    },
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 10,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 14,
+     "action": 3,
+     "value": 11
+    },
+    {
+     "symbol": 15,
+     "action": 3,
+     "value": 6
+    },
+    {
+     "symbol": 16,
+     "action": 3,
+     "value": 7
+    },
+    {
+     "symbol": 17,
+     "action": 3,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 2
+    },
+    {
+     "symbol": 3,
+     "action": 2,
+     "value": 2
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 2
+    },
+    {
+     "symbol": 10,
+     "action": 2,
+     "value": 2
+    },
+    {
+     "symbol": 11,
+     "action": 2,
+     "value": 2
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 1,
+     "value": 12
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 13
+    },
+    {
+     "symbol": 9,
+     "action": 1,
+     "value": 14
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 7
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 7
+    },
+    {
+     "symbol": 6,
+     "action": 1,
+     "value": 15
+    },
+    {
+     "symbol": 8,
+     "action": 2,
+     "value": 7
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 7
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 8,
+     "action": 2,
+     "value": 9
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 9
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 1,
+     "value": 12
+    },
+    {
+     "symbol": 5,
+     "action": 1,
+     "value": 13
+    },
+    {
+     "symbol": 8,
+     "action": 1,
+     "value": 16
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 10,
+     "action": 1,
+     "value": 3
+    },
+    {
+     "symbol": 11,
+     "action": 1,
+     "value": 17
+    },
+    {
+     "symbol": 14,
+     "action": 3,
+     "value": 11
+    },
+    {
+     "symbol": 15,
+     "action": 3,
+     "value": 6
+    },
+    {
+     "symbol": 16,
+     "action": 3,
+     "value": 7
+    },
+    {
+     "symbol": 17,
+     "action": 3,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 1
+    },
+    {
+     "symbol": 3,
+     "action": 2,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 1
+    },
+    {
+     "symbol": 10,
+     "action": 2,
+     "value": 1
+    },
+    {
+     "symbol": 11,
+     "action": 2,
+     "value": 1
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 16,
+     "action": 3,
+     "value": 18
+    },
+    {
+     "symbol": 17,
+     "action": 3,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 16,
+     "action": 3,
+     "value": 19
+    },
+    {
+     "symbol": 17,
+     "action": 3,
+     "value": 8
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 3,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 10,
+     "action": 2,
+     "value": 3
+    },
+    {
+     "symbol": 11,
+     "action": 2,
+     "value": 3
+    }
+   ],
+   [
+    {
+     "symbol": 3,
+     "action": 1,
+     "value": 1
+    },
+    {
+     "symbol": 7,
+     "action": 1,
+     "value": 2
+    },
+    {
+     "symbol": 17,
+     "action": 3,
+     "value": 20
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 11
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 11
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 11
+    },
+    {
+     "symbol": 8,
+     "action": 2,
+     "value": 11
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 11
+    }
+   ],
+   [
+    {
+     "symbol": 0,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 3,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 7,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 10,
+     "action": 2,
+     "value": 4
+    },
+    {
+     "symbol": 11,
+     "action": 2,
+     "value": 4
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 5
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 5
+    },
+    {
+     "symbol": 6,
+     "action": 1,
+     "value": 15
+    },
+    {
+     "symbol": 8,
+     "action": 2,
+     "value": 5
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 5
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 6
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 6
+    },
+    {
+     "symbol": 6,
+     "action": 1,
+     "value": 15
+    },
+    {
+     "symbol": 8,
+     "action": 2,
+     "value": 6
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 6
+    }
+   ],
+   [
+    {
+     "symbol": 4,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 5,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 6,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 8,
+     "action": 2,
+     "value": 8
+    },
+    {
+     "symbol": 9,
+     "action": 2,
+     "value": 8
+    }
+   ]
+  ]
+ },
+ "charsets": [
+  [
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57
+  ],
+  [
+   9,
+   10,
+   11,
+   12,
+   13,
+   32
+  ],
+  [
+   43
+  ],
+  [
+   45
+  ],
+  [
+   42
+  ],
+  [
+   40
+  ],
+  [
+   41
+  ],
+  [
+   59
+  ],
+  [
+   123
+  ],
+  [
+   125
+  ]
+ ]
+}

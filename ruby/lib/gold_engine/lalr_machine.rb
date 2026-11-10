@@ -54,6 +54,51 @@ module GoldEngine
       grammar.lalr_states[state].actions.find { |a| a.entry == symbol }
     end
 
+    # Number of entries on the parse stack.
+    def height
+      @stack.size
+    end
+
+    # Dry run: would terminal +symbol+ be accepted if the stack were cut to +height+ entries? (Reductions are
+    # followed on a virtual stack; nothing is changed.)
+    def accepts_at?(height, symbol)
+      stack = @stack
+      count_now = stack.size
+      rules = @grammar.rules
+      base = height
+      extra = []
+      10_000.times do
+        top = extra.empty? ? (base < count_now ? stack[base][1] : @state) : extra.last
+        cell = @tables.lalr_cell(top, symbol)
+        return false if cell.zero?
+        return true if (cell & 7) != ActionKind::REDUCE # shift or accept
+
+        rule = rules[cell >> 3]
+        pops = rule.symbols.size
+        while pops.positive? && !extra.empty?
+          extra.pop
+          pops -= 1
+        end
+        return false if pops > base
+
+        base -= pops
+        top = extra.empty? ? (base < count_now ? stack[base][1] : @state) : extra.last
+        goto = @tables.lalr_cell(top, rule.head)
+        return false if goto.zero? || ![ActionKind::SHIFT, ActionKind::GOTO].include?(goto & 7)
+
+        extra << (goto >> 3)
+      end
+      false
+    end
+
+    # Pops the parse stack down to +height+ entries (the discarded tokens are dropped).
+    def truncate(height)
+      return unless height < @stack.size
+
+      @state = @stack[height][1]
+      @stack.slice!(height..)
+    end
+
     def top_token
       @stack.last&.first
     end

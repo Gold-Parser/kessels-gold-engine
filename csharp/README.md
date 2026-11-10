@@ -79,3 +79,7 @@ foreach (var token in lexer) { /* ... */ }  // lexer.Status tells why it stopped
 
 ## Exact expected lists
 `format_error` lists exactly the terminals that can follow: `Diagnostics.ExactExpectedSymbols(grammar, result.LalrStack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.
+
+## Error recovery
+
+Report several errors per input by skipping to a synchronizing token: `new ParserOptions(SyncTokens: [";", "}"])` then `result.Errors`, `result.Tree`, `Diagnostics.FormatErrors(...)`. Off unless sync tokens are given. See `../docs/RECOVERY.md`.

@@ -76,6 +76,29 @@ func ExactExpectedSymbols(g *Grammar, lalrStack []int) []int {
 	return out
 }
 
+// FormatErrors returns all errors of a parse with error recovery (ParserOptions.SyncTokens): one FormatError block
+// per error, separated by blank lines, then "N error(s) found" (plus a note when MaxErrors stopped the parse).
+// Without recovered errors it is FormatError of the result, so it is safe to call on any result.
+func FormatErrors(g *Grammar, result ParseResult, text *Utf16Text, sourceName string) string {
+	if len(result.Errors) == 0 {
+		return FormatError(g, result, text, sourceName)
+	}
+	blocks := make([]string, len(result.Errors))
+	for i, e := range result.Errors {
+		blocks[i] = FormatError(g, e, text, sourceName)
+	}
+	count := len(blocks)
+	noun := "errors"
+	if count == 1 {
+		noun = "error"
+	}
+	summary := fmt.Sprintf("%d %s found", count, noun)
+	if result.Truncated {
+		summary += fmt.Sprintf(" (stopped after %d: too many errors)", count)
+	}
+	return strings.Join(blocks, "\n\n") + "\n\n" + summary
+}
+
 // FormatError returns a multi-line message for a failed parse, or "" when the parse was accepted.
 func FormatError(g *Grammar, result ParseResult, text *Utf16Text, sourceName string) string {
 	switch result.Status {

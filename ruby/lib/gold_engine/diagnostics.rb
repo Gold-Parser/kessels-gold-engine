@@ -54,6 +54,19 @@ module GoldEngine
       (["error: #{message}"] + snippet(text, token.line, token.column, length, label, source_name)).join("\n")
     end
 
+    # All errors of a parse with error recovery (+sync_tokens+): one format_error block per error, separated by blank
+    # lines, then "N error(s) found" (plus a note when +max_errors+ stopped the parse). Without recovered errors this
+    # is format_error of the result, so it is safe to call on any result.
+    def format_errors(grammar, result, text, source_name = '<input>')
+      return format_error(grammar, result, text, source_name) if result.errors.empty?
+
+      blocks = result.errors.map { |error| format_error(grammar, error, text, source_name) }
+      count = blocks.size
+      summary = "#{count} error#{'s' if count != 1} found"
+      summary += " (stopped after #{count}: too many errors)" if result.truncated
+      "#{blocks.join("\n\n")}\n\n#{summary}"
+    end
+
     def describe(grammar, result, status, shown)
       case status
       when ParseStatus::SYNTAX_ERROR

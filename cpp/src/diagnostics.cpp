@@ -202,4 +202,18 @@ std::optional<std::string> format_error(const Grammar& grammar, const ParseResul
     return out;
 }
 
+std::optional<std::string> format_errors(const Grammar& grammar, const ParseResult& result, const Utf16Text& text,
+                                         std::string_view source_name) {
+    if (result.errors.empty()) return format_error(grammar, result, text, source_name);
+    std::string out;
+    for (const ParseResult& error : result.errors) {
+        out += format_error(grammar, error, text, source_name).value_or(std::string());
+        out += "\n\n";
+    }
+    const std::size_t count = result.errors.size();
+    out += std::to_string(count) + (count == 1 ? " error found" : " errors found");
+    if (result.truncated) out += " (stopped after " + std::to_string(count) + ": too many errors)";
+    return out;
+}
+
 }  // namespace kessels::gold

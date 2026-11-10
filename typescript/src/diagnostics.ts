@@ -44,6 +44,20 @@ export function exactExpectedSymbols(grammar: Grammar, lalrStack: readonly numbe
   return [...terminals, ...eof].filter((s) => LalrMachine.accepts(grammar, lalrStack, s));
 }
 
+/**
+ * All errors of a parse with error recovery (ParserOptions.syncTokens): one formatError block per error, separated by
+ * blank lines, then "N error(s) found" (plus a note when maxErrors stopped the parse). Without recovered errors this
+ * is formatError of the result, so it is safe to call on any result.
+ */
+export function formatErrors(grammar: Grammar, result: ParseResult, text: Utf16Text, sourceName = '<input>'): string | null {
+  if (result.errors.length === 0) return formatError(grammar, result, text, sourceName);
+  const blocks = result.errors.map((error) => formatError(grammar, error, text, sourceName) as string);
+  const count = blocks.length;
+  let summary = `${count} ${count === 1 ? 'error' : 'errors'} found`;
+  if (result.truncated) summary += ` (stopped after ${count}: too many errors)`;
+  return `${blocks.join('\n\n')}\n\n${summary}`;
+}
+
 /** Multi-line message for a failed parse, null when the parse was accepted. */
 export function formatError(grammar: Grammar, result: ParseResult, text: Utf16Text, sourceName = '<input>'): string | null {
   const { status, token } = result;

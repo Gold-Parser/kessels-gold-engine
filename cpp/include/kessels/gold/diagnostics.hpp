@@ -25,4 +25,10 @@ namespace kessels::gold {
 [[nodiscard]] std::optional<std::string> format_error(const Grammar& grammar, const ParseResult& result,
                                                       const Utf16Text& text, std::string_view source_name = "<input>");
 
+/// All errors of a parse with error recovery (ParserOptions::sync_tokens): one format_error block per error,
+/// separated by blank lines, then "N error(s) found" (plus a note when max_errors stopped the parse). Without
+/// recovered errors this is format_error of the result, so it is safe to call on any result.
+[[nodiscard]] std::optional<std::string> format_errors(const Grammar& grammar, const ParseResult& result,
+                                                       const Utf16Text& text, std::string_view source_name = "<input>");
+
 }  // namespace kessels::gold

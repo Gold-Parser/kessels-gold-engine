@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "kessels/gold/flat_tables.hpp"
 #include "kessels/gold/grammar.hpp"
@@ -16,6 +17,10 @@ namespace kessels::gold {
 struct ParserOptions {
     bool trim_reductions{false};
     ParseTrace* trace{nullptr};  ///< Not owned; null disables tracing.
+    /// Names of terminals to resynchronize on after a syntax error (error recovery, e.g. u";" and u"}"); empty =
+    /// stop at the first error. parse() throws std::invalid_argument for a name that is not a terminal.
+    std::vector<std::u16string> sync_tokens{};
+    int max_errors{100};  ///< With recovery: stop after this many errors.
 };
 
 /// Result of a parse. Keeps the input text alive so token views never dangle.
@@ -29,6 +34,15 @@ struct ParseResult {
     /// SyntaxError only: the LALR state stack (bottom to top) before the failing token caused any reduction;
     /// see exact_expected_symbols(). Empty otherwise.
     std::vector<int> lalr_stack;
+    /// Error recovery (ParserOptions::sync_tokens): every error found, in input order, each a ParseResult of its own
+    /// (so format_error works on it); status/token/lalr_state/lalr_stack then describe the first one. Empty without
+    /// recovery.
+    std::vector<ParseResult> errors{};
+    /// The parse tree when the input was parsed to the end (also after recovered errors; it lacks the skipped
+    /// input), otherwise null; null without recovery. Not owned: it points at `token` (clean parse) or `tree_owner`.
+    const Token* tree{nullptr};
+    std::unique_ptr<Token> tree_owner{};  ///< Owns the tree after recovered errors.
+    bool truncated{false};              ///< Parsing stopped because max_errors was reached.
 
     [[nodiscard]] bool is_accepted() const noexcept { return status == ParseStatus::Accept; }
 };

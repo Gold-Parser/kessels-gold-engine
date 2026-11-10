@@ -88,6 +88,54 @@ impl<'g, 'a> LalrMachine<'g, 'a> {
         false
     }
 
+    /// Number of entries on the parse stack.
+    pub fn height(&self) -> usize {
+        self.stack.len()
+    }
+
+    /// Dry run: would the terminal `symbol` be accepted if the stack were cut to `height` entries?
+    /// Reductions are followed on a virtual stack; nothing is changed.
+    pub fn accepts_at(&self, height: usize, symbol: usize) -> bool {
+        let now = self.stack.len();
+        let state_at = |i: usize| if i < now { self.stack[i].1 } else { self.state };
+        let mut base = height;
+        let mut extra: Vec<usize> = Vec::new();
+        for _ in 0..10_000 {
+            // guards against cyclic (malformed) tables
+            let top = extra.last().copied().unwrap_or_else(|| state_at(base));
+            let Some(action) = self.tables.lalr_action(top, symbol) else {
+                return false;
+            };
+            if action.kind != ActionKind::Reduce {
+                return true; // shift or accept
+            }
+            let rule = &self.grammar.rules[action.target];
+            let mut pops = rule.symbols.len();
+            while pops > 0 && !extra.is_empty() {
+                extra.pop();
+                pops -= 1;
+            }
+            if pops > base {
+                return false;
+            }
+            base -= pops;
+            let below = extra.last().copied().unwrap_or_else(|| state_at(base));
+            match self.tables.lalr_action(below, rule.head) {
+                Some(go) if matches!(go.kind, ActionKind::Shift | ActionKind::Goto) => extra.push(go.target),
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Pops the parse stack down to `height` entries (the discarded tokens are dropped).
+    pub fn truncate(&mut self, height: usize) {
+        if height < self.stack.len() {
+            self.state = self.stack[height].1;
+            self.stack.truncate(height);
+        }
+    }
+
     /// Pops the top entry, remembering its state when it lies below the lowest height reached so far.
     fn pop_journaled(&mut self) -> Option<(Token<'a>, usize)> {
         let height = self.stack.len();

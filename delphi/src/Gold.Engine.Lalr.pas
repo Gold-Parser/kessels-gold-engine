@@ -65,6 +65,13 @@ type
       ASymbol: Integer): Boolean; static;
     { Removes and returns the top token (nil if the stack is empty). }
     function DetachTop: TToken;
+    { Number of entries on the parse stack. }
+    function Height: Integer;
+    { Dry run: would terminal ASymbol be accepted if the stack were cut to AHeight entries? Reductions are
+      followed on a virtual stack; nothing is changed. }
+    function AcceptsAt(AHeight, ASymbol: Integer): Boolean;
+    { Pops the parse stack down to AHeight entries (the discarded tokens are freed). }
+    procedure Truncate(AHeight: Integer);
     property State: Integer read FState;
   end;
 
@@ -207,6 +214,81 @@ begin
 end;
 
 { Feeds a non-terminal (reduction result) to the machine: it must be a goto. }
+function TLalrMachine.Height: Integer;
+begin
+  Result := FCount;
+end;
+
+function TLalrMachine.AcceptsAt(AHeight, ASymbol: Integer): Boolean;
+var
+  Extra: TIntArray;
+  ExtraCount, Base, Guard, Cell, Pops, Top, Go_: Integer;
+  Rule: TRule;
+
+  function StateAt(AIndex: Integer): Integer;
+  begin
+    if AIndex < FCount then
+      Result := FStack[AIndex].State
+    else
+      Result := FState;
+  end;
+
+begin
+  Result := False;
+  Base := AHeight;
+  ExtraCount := 0;
+  SetLength(Extra, 8);
+  for Guard := 1 to 10000 do { guards against cyclic (malformed) tables }
+  begin
+    if ExtraCount > 0 then
+      Top := Extra[ExtraCount - 1]
+    else
+      Top := StateAt(Base);
+    Cell := FTables.LalrCell(Top, ASymbol);
+    if Cell = 0 then
+      Exit;
+    if (Cell and 7) <> Ord(akReduce) then
+      Exit(True); { shift or accept }
+    Rule := FGrammar.Rules[Cell shr 3];
+    Pops := System.Length(Rule.Symbols);
+    while (Pops > 0) and (ExtraCount > 0) do
+    begin
+      Dec(ExtraCount);
+      Dec(Pops);
+    end;
+    if Pops > Base then
+      Exit;
+    Dec(Base, Pops);
+    if ExtraCount > 0 then
+      Top := Extra[ExtraCount - 1]
+    else
+      Top := StateAt(Base);
+    Go_ := FTables.LalrCell(Top, Rule.Head);
+    if (Go_ = 0) or (((Go_ and 7) <> Ord(akShift)) and ((Go_ and 7) <> Ord(akGoto))) then
+      Exit;
+    if ExtraCount = System.Length(Extra) then
+      SetLength(Extra, ExtraCount * 2);
+    Extra[ExtraCount] := Go_ shr 3;
+    Inc(ExtraCount);
+  end;
+end;
+
+procedure TLalrMachine.Truncate(AHeight: Integer);
+var
+  I: Integer;
+begin
+  if AHeight < FCount then
+  begin
+    FState := FStack[AHeight].State;
+    for I := AHeight to FCount - 1 do
+    begin
+      FStack[I].Token.Free;
+      FStack[I].Token := nil;
+    end;
+    FCount := AHeight;
+  end;
+end;
+
 function TLalrMachine.StepNonTerminal(AToken: TToken; APreviousState: Integer): Boolean;
 var
   Cell, Kind, Target: Integer;

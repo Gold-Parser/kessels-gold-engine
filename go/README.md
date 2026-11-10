@@ -60,3 +60,7 @@ stream.Each(func(t *gold.Token) bool { /* ... */ return true })   // stream.Stat
 
 ## Exact expected lists
 `format_error` lists exactly the terminals that can follow: `ExactExpectedSymbols(g, result.LalrStack)` dry-runs every terminal on the parse stack as it was before the failing token caused any reduction (`LalrMachine` journals popped states for this). See `docs/DIAGNOSTICS.md`.
+
+## Error recovery
+
+Report several errors per input by skipping to a synchronizing token: `ParserOptions{SyncTokens: []string{";", "}"}}` then `result.Errors`, `result.Tree`, `FormatErrors(...)` (`CheckSyncTokens` validates names without panicking). Off unless sync tokens are given. See `../docs/RECOVERY.md`.

@@ -117,6 +117,27 @@ public final class Diagnostics {
         return String.join("\n", lines);
     }
 
+    /**
+     * All errors of a parse with error recovery ({@link ParserOptions#syncTokens()}): one {@link #formatError} block per
+     * error, separated by blank lines, then {@code N error(s) found} (plus a note when maxErrors stopped the parse).
+     * Without recovered errors this is {@link #formatError} of the result, so it is safe to call on any result.
+     */
+    public static String formatErrors(Grammar grammar, ParseResult result, Utf16Text text, String sourceName) {
+        if (result.errors().isEmpty()) {
+            return formatError(grammar, result, text, sourceName);
+        }
+        List<String> blocks = new ArrayList<>();
+        for (ParseResult error : result.errors()) {
+            blocks.add(formatError(grammar, error, text, sourceName));
+        }
+        int count = blocks.size();
+        String summary = count + (count != 1 ? " errors found" : " error found");
+        if (result.truncated()) {
+            summary += " (stopped after " + count + ": too many errors)";
+        }
+        return String.join("\n\n", blocks) + "\n\n" + summary;
+    }
+
     private static String symbolName(Grammar grammar, int symbol) {
         return grammar.kindOf(symbol) == SymbolKind.EOF ? "end of input" : "`" + grammar.nameOf(symbol) + "`";
     }

@@ -28,7 +28,7 @@ mod trace;
 pub mod tree;
 
 pub use charset::CharSet;
-pub use diagnostics::{exact_expected_symbols, expected_symbols, format_error};
+pub use diagnostics::{exact_expected_symbols, expected_symbols, format_error, format_errors};
 pub use enums::{ActionKind, ParseStatus, SymbolKind};
 pub use flat_tables::FlatTables;
 pub use grammar::{

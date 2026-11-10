@@ -85,6 +85,64 @@ public sealed class LalrMachine
         return false;
     }
 
+    /// <summary>Number of entries on the parse stack.</summary>
+    public int Height => _stack.Count;
+
+    /// <summary>
+    /// Dry run: would the terminal <paramref name="symbol"/> be accepted if the stack were cut to <paramref name="height"/>
+    /// entries? Reductions are followed on a virtual stack; nothing is changed.
+    /// </summary>
+    public bool AcceptsAt(int height, int symbol)
+    {
+        int now = _stack.Count;
+        int StateAt(int i) => i < now ? _stack[i].StateBeforeShift : State;
+        int baseHeight = height;
+        var extra = new List<int>();
+        for (int guard = 0; guard < 10_000; guard++) // guards against cyclic (malformed) tables
+        {
+            int top = extra.Count > 0 ? extra[^1] : StateAt(baseHeight);
+            int cell = _tables.LalrCell(top, symbol);
+            if (cell == 0)
+            {
+                return false;
+            }
+            if ((ActionKind)(cell & 7) != ActionKind.Reduce)
+            {
+                return true; // shift or accept
+            }
+            var rule = _grammar.Rules[cell >> 3];
+            int pops = rule.Symbols.Count;
+            while (pops > 0 && extra.Count > 0)
+            {
+                extra.RemoveAt(extra.Count - 1);
+                pops--;
+            }
+            if (pops > baseHeight)
+            {
+                return false;
+            }
+            baseHeight -= pops;
+            int go = _tables.LalrCell(extra.Count > 0 ? extra[^1] : StateAt(baseHeight), rule.Head);
+            var goKind = (ActionKind)(go & 7);
+            if (go == 0 || goKind is not (ActionKind.Shift or ActionKind.Goto))
+            {
+                return false;
+            }
+            extra.Add(go >> 3);
+        }
+        return false;
+    }
+
+    /// <summary>Pops the parse stack down to <paramref name="height"/> entries (the discarded tokens are dropped).</summary>
+    public void Truncate(int height)
+    {
+        if (height < _stack.Count)
+        {
+            State = _stack[height].StateBeforeShift;
+            _stack.RemoveRange(height, _stack.Count - height);
+        }
+    }
+
     /// <summary>Remembers the state of the entry about to be popped when it lies below the lowest height so far.</summary>
     private void JournalPop()
     {

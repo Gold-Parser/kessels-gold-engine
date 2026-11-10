@@ -42,6 +42,38 @@ bool LalrMachine::accepts(const Grammar& grammar, const std::vector<int>& states
     return false;
 }
 
+bool LalrMachine::accepts_at(std::size_t height, int symbol) const {
+    const std::size_t now = stack_.size();
+    const auto state_at = [&](std::size_t i) { return i < now ? stack_[i].state_before_shift : state_; };
+    std::size_t base = height;
+    std::vector<int> extra;
+    for (int guard = 0; guard < 10000; ++guard) {  // guards against cyclic (malformed) tables
+        const int top = extra.empty() ? state_at(base) : extra.back();
+        const FlatTables::Action action = tables_.lalr_action(top, symbol);
+        if (!action.found) return false;
+        if (action.kind != ActionKind::Reduce) return true;  // shift or accept
+        const Rule& rule = grammar_.rules[static_cast<std::size_t>(action.target)];
+        std::size_t pops = rule.symbols.size();
+        while (pops > 0 && !extra.empty()) {
+            extra.pop_back();
+            --pops;
+        }
+        if (pops > base) return false;
+        base -= pops;
+        const FlatTables::Action go = tables_.lalr_action(extra.empty() ? state_at(base) : extra.back(), rule.head);
+        if (!go.found || (go.kind != ActionKind::Shift && go.kind != ActionKind::Goto)) return false;
+        extra.push_back(go.target);
+    }
+    return false;
+}
+
+void LalrMachine::truncate(std::size_t height) {
+    if (height < stack_.size()) {
+        state_ = stack_[height].state_before_shift;
+        stack_.erase(stack_.begin() + static_cast<std::ptrdiff_t>(height), stack_.end());
+    }
+}
+
 /// Remembers the state of the entry about to be popped when it lies below the lowest height reached so far.
 void LalrMachine::journal_pop() {
     if (stack_.size() <= low_) {
