@@ -4,12 +4,14 @@
 #     mingw32-make -f makefile.win test       run the six samples (stops at the first failure)
 #     mingw32-make -f makefile.win run FILE=samples\Countdown.txt
 #     mingw32-make -f makefile.win debug FILE=samples\Countdown.txt     (interactive debugger)
+#     mingw32-make -f makefile.win compile SRC=samples\Countdown.txt     (x86-64 code: build\Countdown.s and Countdown.exe)
 #     mingw32-make -f makefile.win clean
 #
 # It builds the engine sources in ..\..\src together with this folder, into build\.
 # Settings can be given on the command line, for example CXX=x86_64-w64-mingw32-g++ or OPT=-O0.
 
 CXX      ?= g++
+GCC      ?= gcc
 OPT      ?= -O2
 ROOT     := ../..
 BUILD    := build
@@ -25,10 +27,10 @@ RMFILE    = if exist "$(call native,$(1))" del /Q "$(call native,$(1))"
 
 ENGINE_SRC := $(wildcard $(ROOT)/src/*.cpp)
 ENGINE_OBJ := $(patsubst $(ROOT)/src/%.cpp,$(BUILD)/engine/%.o,$(ENGINE_SRC))
-APP_OBJ    := $(BUILD)/main.o $(BUILD)/real_simple_visitor.o $(BUILD)/simple_debugger.o
-SAMPLES    := Countdown have_a_nice_day hello_world miles_Kilometers secret_number silly_sentences
+APP_OBJ    := $(BUILD)/main.o $(BUILD)/real_simple_visitor.o $(BUILD)/simple_debugger.o $(BUILD)/x64_generator.o
+SAMPLES    := Countdown features have_a_nice_day hello_world miles_Kilometers secret_number silly_sentences
 
-.PHONY: all test run debug clean help
+.PHONY: all test run debug compile clean help
 all: $(EXE)
 
 $(EXE): $(APP_OBJ) $(ENGINE_OBJ)
@@ -62,11 +64,17 @@ run: $(EXE)
 debug: $(EXE)
 	$(EXE) --debug $(FILE)
 
+# simple --generate writes x86-64 assembly for SRC; gcc assembles it and links it with the runtime simple_rt.c.
+PROGRAM = $(basename $(notdir $(subst \,/,$(SRC))))
+compile: $(EXE) | $(BUILD)
+	$(EXE) --generate --target=windows -o $(BUILD)/$(PROGRAM).s $(SRC)
+	$(GCC) $(BUILD)/$(PROGRAM).s simple_rt.c -o $(PROGRAM).exe
+
 clean:
 	$(call RMDIR,$(BUILD))
 	$(call RMFILE,$(EXE))
 
 help:
-	@echo Targets: all test run debug clean   (run and debug need FILE=samples\name.txt)
+	@echo Targets: all test run debug compile clean   (run/debug need FILE=samples\name.txt, compile needs SRC=...)
 
 -include $(wildcard $(BUILD)/*.d $(BUILD)/engine/*.d)

@@ -1,0 +1,38 @@
+Assign Total = 0
+Assign i = 1
+While i <= 5 Do
+    If i == 3 Then
+        Display 'three: ' & i * i
+    Else
+        Assign Total = Total + i
+    End
+    Assign i = i + 1
+End
+Display 'total=' & TOTAL
+Display 0.1 + 0.2
+Display 1 / 3
+Display 10 / 4
+Display -Total
+Display 7 - 10
+Display 2 * (3 + 4) - 5 / 2
+Display 1 < 2
+Display 'abc' < 'abd'
+Display 'B' == 'b'
+Display '10' + 5
+Display '10' == 10
+Display 1.50 == 1.5
+Display 'x' <> 'y'
+Assign s = 'ab'
+Assign s = s & s & 1 & (2 > 1)
+Display s
+Display 100000000000000 * 100000
+Display 2 * 0.5
+Assign n = 3
+While n > 0 Do
+    Assign m = n
+    While m > 0 Do
+        Display n & ':' & m
+        Assign m = m - 2
+    End
+    Assign n = n - 1
+End
