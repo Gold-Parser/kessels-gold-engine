@@ -6,7 +6,7 @@ bin="${1:-}"
 if [ -z "$bin" ]; then
     bin="$(mktemp -d)/simple"
     "${CXX:-g++}" -std=c++20 -O1 -Wall -Wextra -Wpedantic -Werror -I"$cpp/include" -I"$here" \
-        "$here"/main.cpp "$here"/real_simple_visitor.cpp "$cpp"/src/*.cpp -o "$bin" || { echo "FAIL build"; exit 1; }
+        "$here"/main.cpp "$here"/real_simple_visitor.cpp "$here"/simple_debugger.cpp "$cpp"/src/*.cpp -o "$bin" || { echo "FAIL build"; exit 1; }
 fi
 fail=0
 check() {  # name sample input
@@ -35,4 +35,13 @@ out="$("$bin" "$t/r.txt" 2>&1 < /dev/null)"
 if [[ "$out" != *"errors found"* ]]; then echo "  ok    without --recover only the first error"; else echo "  FAIL  no-recover"; fail=1; fi
 printf 'display 1\n' > "$t/g.txt"
 if [ "$("$bin" --recover "$t/g.txt" 2>&1)" = "1" ]; then echo "  ok    --recover on a valid program runs it"; else echo "  FAIL  --recover valid"; fail=1; fi
+# --debug: scripted sessions (commands and the program's `read` input share stdin); paths are relative to here
+cd "$here" || exit 1
+debug_case() {  # name program
+    got="$("$bin" --debug "$2" < "debug/$1.cmd" 2>&1)"
+    if [ "$got" = "$(cat "expected/debug_$1.txt")" ]; then echo "  ok    debugger: $1"; else echo "  FAIL  debugger: $1"; diff <(echo "$got") "expected/debug_$1.txt" | head -10; fail=1; fi
+}
+debug_case countdown samples/Countdown.txt
+debug_case have_a_nice_day samples/have_a_nice_day.txt
+debug_case divide debug/divide.txt
 [ $fail -eq 0 ] && echo "PASS simple interpreter" || { echo "FAIL simple interpreter"; exit 1; }

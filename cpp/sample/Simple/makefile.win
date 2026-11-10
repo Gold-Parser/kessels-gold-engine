@@ -3,6 +3,7 @@
 #     mingw32-make -f makefile.win            build simple.exe
 #     mingw32-make -f makefile.win test       run the six samples (stops at the first failure)
 #     mingw32-make -f makefile.win run FILE=samples\Countdown.txt
+#     mingw32-make -f makefile.win debug FILE=samples\Countdown.txt     (interactive debugger)
 #     mingw32-make -f makefile.win clean
 #
 # It builds the engine sources in ..\..\src together with this folder, into build\.
@@ -24,10 +25,10 @@ RMFILE    = if exist "$(call native,$(1))" del /Q "$(call native,$(1))"
 
 ENGINE_SRC := $(wildcard $(ROOT)/src/*.cpp)
 ENGINE_OBJ := $(patsubst $(ROOT)/src/%.cpp,$(BUILD)/engine/%.o,$(ENGINE_SRC))
-APP_OBJ    := $(BUILD)/main.o $(BUILD)/real_simple_visitor.o
+APP_OBJ    := $(BUILD)/main.o $(BUILD)/real_simple_visitor.o $(BUILD)/simple_debugger.o
 SAMPLES    := Countdown have_a_nice_day hello_world miles_Kilometers secret_number silly_sentences
 
-.PHONY: all test run clean help
+.PHONY: all test run debug clean help
 all: $(EXE)
 
 $(EXE): $(APP_OBJ) $(ENGINE_OBJ)
@@ -58,11 +59,14 @@ $(BUILD)/out: | $(BUILD)
 run: $(EXE)
 	$(EXE) $(FILE)
 
+debug: $(EXE)
+	$(EXE) --debug $(FILE)
+
 clean:
 	$(call RMDIR,$(BUILD))
 	$(call RMFILE,$(EXE))
 
 help:
-	@echo Targets: all test run clean   (run needs FILE=samples\name.txt)
+	@echo Targets: all test run debug clean   (run and debug need FILE=samples\name.txt)
 
 -include $(wildcard $(BUILD)/*.d $(BUILD)/engine/*.d)

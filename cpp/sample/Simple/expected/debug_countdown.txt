@@ -1,0 +1,45 @@
+Simple debugger for samples/Countdown.txt - type 'help' for the commands.
+=>   1 | assign n = 10
+(sdb) Breakpoint 1 at line 3, only if n == 8
+(sdb) no statement at or after line 99
+(sdb) Breakpoint 2 at line 6
+(sdb) 1  line 3  if n == 8  hit 0 times
+2  line 6  hit 0 times
+(sdb) 10
+9
+Breakpoint 1, line 3
+=>   3 |     display n
+(sdb) 8
+(sdb) 17
+(sdb) error: syntax error in the expression at column 4
+(sdb) error: variable 'x' has no value
+(sdb) #0  statement at line 3: display n
+#1  inside while at line 2: while n >= 1 do
+(sdb) 8
+=>   4 |     assign n = n - 1
+(sdb) =>   2 | while n >= 1 do
+(sdb) 7
+=>   2 | while n >= 1 do
+(sdb) n = 2
+(sdb) n = 2
+(sdb) =>   3 |     display n
+(sdb) 2
+=>   4 |     assign n = n - 1
+(sdb) =>   2 | while n >= 1 do
+(sdb) Watching n (the run stops when its value changes).
+(sdb) 1
+Watch n: 1 -> 0
+=>   2 | while n >= 1 do
+(sdb) Stopped watching n.
+(sdb) Breakpoint 1 deleted.
+(sdb) Breakpoint 2, line 6
+=>   6 | display 'Blast off!'
+(sdb) n = 0
+(sdb)      1 | assign n = 10
+     2 | while n >= 1 do
+     3 |     display n
+     4 |     assign n = n - 1
+     5 | end
+=>*  6 | display 'Blast off!'
+(sdb) Blast off!
+Program finished.

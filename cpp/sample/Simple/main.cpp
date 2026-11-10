@@ -1,15 +1,20 @@
 // Simple interpreter: parses a Simple program with the Kessels engine, builds the typed AST and runs it
 // with RealSimpleVisitor.
 //
-//   simple [--recover] <program.txt>
+//   simple [--recover] [--debug] <program.txt>
 //
 // --recover reports every syntax/lexical error of the file (error recovery: it skips to the next statement
 // keyword) instead of only the first; the program is then not run.
+// --debug runs the program under an interactive debugger (breakpoints, step/next/out, print, watch, ...);
+// type `help` at its prompt. See simple_debugger.hpp.
 // `read` takes its input from stdin; everything is UTF-8.
 #include <exception>
+#include <fstream>
 #include <iostream>
 #include <string>
+#include <memory>
 #include <string_view>
+#include <vector>
 
 #include "kessels/gold/diagnostics.hpp"
 #include "kessels/gold/parser.hpp"
@@ -18,6 +23,7 @@
 #include "Simple_ast.hpp"
 #include "Simple_grammar.hpp"
 #include "real_simple_visitor.hpp"
+#include "simple_debugger.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -25,6 +31,7 @@
 
 int main(int argc, char* argv[]) {
     bool recover = false;
+    bool debug = false;
     std::string file_name;
     bool help = false;
     int files = 0;
@@ -32,6 +39,8 @@ int main(int argc, char* argv[]) {
         const std::string_view arg = argv[i];
         if (arg == "--recover") {
             recover = true;
+        } else if (arg == "--debug") {
+            debug = true;
         } else if (arg == "--help" || arg == "-h") {
             help = true;
         } else {
@@ -40,7 +49,7 @@ int main(int argc, char* argv[]) {
         }
     }
     if (help || files != 1) {
-        std::cerr << "Usage: simple [--recover] <program-file>\n";
+        std::cerr << "Usage: simple [--recover] [--debug] <program-file>\n";
         return help ? 0 : 2;
     }
 
@@ -78,12 +87,35 @@ int main(int argc, char* argv[]) {
 
     const auto program = SimpleAst::build_ast(*result.token);
     simple::RealSimpleVisitor visitor(std::cin, std::cout);
+
+    std::unique_ptr<simple::Debugger> debugger;
+    if (debug) {
+        std::vector<std::string> source;
+        std::ifstream file(file_name);
+        for (std::string line; std::getline(file, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            source.push_back(line);
+        }
+        debugger = std::make_unique<simple::Debugger>(grammar, visitor, std::cin, std::cout, std::move(source), *program);
+        debugger->banner(file_name);
+        visitor.set_observer(debugger.get());
+    }
     try {
         visitor.run(*program);
+    } catch (const simple::DebuggerQuit&) {
+        std::cout << "Debugger closed.\n";
+        return 0;
     } catch (const simple::RuntimeError& error) {
         std::cout.flush();
         std::cerr << file_name << ':' << error.line() << ':' << error.column() << ": runtime error: " << error.what()
                   << '\n';
+        if (debugger) {
+            try {
+                debugger->post_mortem(error);
+            } catch (const simple::DebuggerQuit&) {
+                std::cout << "Debugger closed.\n";
+            }
+        }
         return 1;
     }
     return 0;

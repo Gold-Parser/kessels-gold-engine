@@ -30,6 +30,6 @@ add_executable(gold_calc sample/calc.cpp)
 target_link_libraries(gold_calc PRIVATE kessels_gold)
 
 # Real interpreter for the "Simple" grammar (visitor over the typed AST); see sample/simple/README.md.
-add_executable(simple sample/simple/main.cpp sample/simple/real_simple_visitor.cpp)
+add_executable(simple sample/simple/main.cpp sample/simple/real_simple_visitor.cpp sample/simple/simple_debugger.cpp)
 target_include_directories(simple PRIVATE sample/simple)
 target_link_libraries(simple PRIVATE kessels_gold)

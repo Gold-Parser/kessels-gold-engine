@@ -51,14 +51,13 @@ bool parse_number(const std::string& text, double& out) {
     throw RuntimeError(message, at.span.line, at.span.column);
 }
 
-/// The first terminal at or below a node: gives error positions for rules whose own span is empty.
+}  // namespace
+
 const AstNode& first_terminal(const AstNode& node) {
     const AstNode* current = &node;
     while (!current->children.empty()) current = current->children.front().get();
     return *current;
 }
-
-}  // namespace
 
 std::string to_text(const Value& value) {
     if (const auto* text = std::get_if<std::string>(&value)) return *text;
@@ -80,8 +79,12 @@ RealSimpleVisitor::RealSimpleVisitor(std::istream& input, std::ostream& output) 
 
 void RealSimpleVisitor::run(const AstNode& program) {
     stack_.clear();
+    frames_.clear();
     program.accept(*this);
+    if (observer_ != nullptr) observer_->program_finished();
 }
+
+void RealSimpleVisitor::assign_variable(const std::string& name, Value value) { variables_[lower(name)] = std::move(value); }
 
 const Value* RealSimpleVisitor::variable(const std::string& name) const {
     const auto it = variables_.find(lower(name));
@@ -119,7 +122,12 @@ double RealSimpleVisitor::number_of(const Value& value, const AstNode& at) const
 void RealSimpleVisitor::execute_statements(const AstNode& statements) {
     const AstNode* current = &statements;
     while (current != nullptr) {
-        current->children.front()->accept(*this);  // the Statement
+        const AstNode& statement = *current->children.front();
+        // A while reports itself before every test of its condition (see visit_Ast_Statement_While_Do_End).
+        if (observer_ != nullptr && statement.rule() != Ast_Statement_While_Do_End::RULE) {
+            observer_->before_statement(statement, frames_);
+        }
+        statement.accept(*this);
         current = current->children.size() > 1 ? current->children[1].get() : nullptr;
     }
 }
@@ -197,19 +205,39 @@ void RealSimpleVisitor::visit_Ast_Statement_Assign_Id_Eq(const Ast_Statement_Ass
     variables_[lower(utf8(node.children[1]->text()))] = std::move(value);
 }
 
+namespace {
+/// Keeps the list of enclosing blocks right, also when a runtime error unwinds the stack.
+struct FrameGuard {
+    std::vector<const AstNode*>& frames;
+    FrameGuard(std::vector<const AstNode*>& list, const AstNode* node) : frames(list) { frames.push_back(node); }
+    ~FrameGuard() { frames.pop_back(); }
+    FrameGuard(const FrameGuard&) = delete;
+    FrameGuard& operator=(const FrameGuard&) = delete;
+};
+}  // namespace
+
 // <Statement> ::= while <Expression> do <Statements> end
 void RealSimpleVisitor::visit_Ast_Statement_While_Do_End(const Ast_Statement_While_Do_End& node) {
-    while (condition(*node.children[1])) node.children[3]->accept(*this);
+    while (true) {
+        if (observer_ != nullptr) observer_->before_statement(node, frames_);
+        if (!condition(*node.children[1])) break;
+        const FrameGuard guard(frames_, &node);
+        node.children[3]->accept(*this);
+    }
 }
 
 // <Statement> ::= if <Expression> then <Statements> end
 void RealSimpleVisitor::visit_Ast_Statement_If_Then_End(const Ast_Statement_If_Then_End& node) {
-    if (condition(*node.children[1])) node.children[3]->accept(*this);
+    if (!condition(*node.children[1])) return;
+    const FrameGuard guard(frames_, &node);
+    node.children[3]->accept(*this);
 }
 
 // <Statement> ::= if <Expression> then <Statements> else <Statements> end
 void RealSimpleVisitor::visit_Ast_Statement_If_Then_Else_End(const Ast_Statement_If_Then_Else_End& node) {
-    node.children[condition(*node.children[1]) ? 3 : 5]->accept(*this);
+    const bool taken = condition(*node.children[1]);
+    const FrameGuard guard(frames_, &node);
+    node.children[taken ? 3 : 5]->accept(*this);
 }
 
 // ------------------------------------------------------------------ expressions

@@ -1,0 +1,13 @@
+Simple debugger for debug/divide.txt - type 'help' for the commands.
+=>   1 | display 1
+(sdb) 1
+debug/divide.txt:2:11: runtime error: division by zero
+The program stopped with an error at line 2: division by zero
+You can still look at it (print, vars, list, where); 'quit' leaves.
+=>   2 | display 1 / 0
+(sdb) 2
+(sdb) The program has ended; only print, vars, list, where and quit work now.
+(sdb) No variables yet.
+(sdb)      1 | display 1
+     2 | display 1 / 0
+(sdb) Debugger closed.

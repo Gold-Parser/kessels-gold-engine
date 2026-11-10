@@ -29,6 +29,21 @@ private:
 /// A value of the language: a number, a string or a boolean (the result of a comparison).
 using Value = std::variant<double, std::string, bool>;
 
+/// Called by the interpreter while it runs; a debugger implements this (see simple_debugger.hpp).
+class ExecutionObserver {
+public:
+    virtual ~ExecutionObserver() = default;
+    /// Before a statement runs. A `while` is reported before every test of its condition (so once per
+    /// iteration). `enclosing` holds the `while`/`if` statements around it, outermost first.
+    virtual void before_statement(const SimpleAst::AstNode& statement,
+                                  const std::vector<const SimpleAst::AstNode*>& enclosing) = 0;
+    /// The program ended normally.
+    virtual void program_finished() {}
+};
+
+/// The first terminal at or below a node: gives positions (line, column) for rule nodes.
+const SimpleAst::AstNode& first_terminal(const SimpleAst::AstNode& node);
+
 /// Executes a parse tree.
 ///
 /// Statements are executed by the visit methods; expressions leave their result on an operand stack
@@ -49,6 +64,13 @@ public:
 
     /// Runs the program. @throws RuntimeError
     void run(const SimpleAst::AstNode& program);
+
+    /// Debugger support: observer (may be null), expression evaluation, variables, enclosing blocks.
+    void set_observer(ExecutionObserver* observer) { observer_ = observer; }
+    Value evaluate_expression(const SimpleAst::AstNode& expression) { return evaluate(expression); }
+    void assign_variable(const std::string& name, Value value);
+    [[nodiscard]] const std::map<std::string, Value>& variables() const { return variables_; }
+    [[nodiscard]] const std::vector<const SimpleAst::AstNode*>& frames() const { return frames_; }
 
     /// Value of a variable (for tests); nullptr when it does not exist.
     [[nodiscard]] const Value* variable(const std::string& name) const;
@@ -96,6 +118,8 @@ private:
     std::ostream& output_;
     std::map<std::string, Value> variables_;
     std::vector<Value> stack_;
+    std::vector<const SimpleAst::AstNode*> frames_;  ///< enclosing while/if statements, outermost first
+    ExecutionObserver* observer_{nullptr};
 };
 
 /// Text of a value, as `display` prints it (numbers without trailing zeros, booleans as True/False).

@@ -1,0 +1,10 @@
+Simple debugger for samples/have_a_nice_day.txt - type 'help' for the commands.
+=>   1 | Display 'What is your name?' Read Name
+(sdb) What is your name?
+=>   2 | Display 'Hello, ' & Name & '. Have a nice day!'
+(sdb) 'Ana'
+(sdb) 'Ana!'
+(sdb)      1 | Display 'What is your name?' Read Name
+=>   2 | Display 'Hello, ' & Name & '. Have a nice day!'
+(sdb) Hello, Ana. Have a nice day!
+Program finished.
