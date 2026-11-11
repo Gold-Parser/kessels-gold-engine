@@ -1,0 +1,58 @@
+== walk: every token, parents before children
+reduction Add Exp (rule 0)
+reduction Add Exp (rule 2)
+reduction Mult Exp (rule 5)
+reduction Negate Exp (rule 7)
+reduction Value (rule 8)
+terminal  Number '1'
+terminal  + '+'
+reduction Mult Exp (rule 3)
+reduction Mult Exp (rule 5)
+reduction Negate Exp (rule 7)
+reduction Value (rule 8)
+terminal  Number '2'
+terminal  * '*'
+reduction Negate Exp (rule 7)
+reduction Value (rule 8)
+terminal  Number '3'
+tokens: 16
+numbers with positions: [1@1:1, 2@1:5, 3@1:9]
+walk is lazy, so you can stop early: first '*' is at column 7
+reductions: 11, terminals: 5
+== visit: enter and leave, with the depth
+enter Add Exp
+  enter Add Exp
+    enter Mult Exp
+      enter Negate Exp
+        enter Value
+          enter Number
+  enter +
+  enter Mult Exp
+    enter Mult Exp
+      enter Negate Exp
+        enter Value
+          enter Number
+    enter *
+    enter Negate Exp
+      enter Value
+        enter Number
+== visit: returning false skips the children (leave still runs)
+entered 5 tokens, left 5
+== visit: leave is a post-order, which is what an evaluator needs
+1 + 2 * 3 = 7
+(1 + 2) * 3 = 9
+10 / 2 + 1 * (3 - 4) - -5 = 9
+== toSexp
+(Add_Exp (Mult_Exp "(" (Add_Exp (Add_Exp 1) + (Mult_Exp 2)) ")") * (Negate_Exp 3))
+(Add_Exp
+  (Mult_Exp
+    "("
+    (Add_Exp
+      (Add_Exp 1)
+      +
+      (Mult_Exp 2))
+    ")")
+  *
+  (Negate_Exp 3))
+any subtree: (Add_Exp (Mult_Exp "(" (Add_Exp (Add_Exp 1) + (Mult_Exp 2)) ")") * (Negate_Exp 3))
+== deep tree: 80002 tokens walked, toSexp length 500011

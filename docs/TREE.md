@@ -9,6 +9,8 @@ imports them, and a program that does not use them pays nothing.
 
 ## 1. Tree utilities
 
+Java users: [JAVA_TREE_UTILITIES.md](JAVA_TREE_UTILITIES.md) and [JAVA_AST_USAGE.md](JAVA_AST_USAGE.md) are step-by-step guides with runnable samples.
+
 All routines are iterative, so very deep trees (a long left-recursive chain) cannot overflow the stack.
 
 | Operation | What it does |

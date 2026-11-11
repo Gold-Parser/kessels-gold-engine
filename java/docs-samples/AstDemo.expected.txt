@@ -1,0 +1,17 @@
+value: 9
+root: Ast_AddExp_AddExp_Minus_MultExp, text without blanks: 10/2+1*(3-4)--5
+nodes: 40, products: 1, depth: 11
+numbers: [1 at 1:1, 22 at 1:5, 333 at 1:11, 4 at 1:17]
+  a sum of 1 and 2
+  Ast_AddExp_MultExp (rule 2, nonterminal 10)
+  Ast_MultExp_NegateExp (rule 5, nonterminal 11)
+  Ast_NegateExp_Value (rule 7, nonterminal 12)
+  a number: 1
+  the terminal '1' at 1:1
+  the terminal '+' at 1:3
+  Ast_MultExp_NegateExp (rule 5, nonterminal 11)
+  Ast_NegateExp_Value (rule 7, nonterminal 12)
+  a number: 2
+  the terminal '2' at 1:5
+error: division by zero at line 1, column 3
+error: syntax error in '4 +' (SYNTAX_ERROR)

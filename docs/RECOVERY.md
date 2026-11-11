@@ -1,5 +1,7 @@
 # Error recovery
 
+> Looking for a step-by-step guide? See [USING_RECOVERY.md](USING_RECOVERY.md).
+
 By default a parse stops at the first error. With **synchronizing tokens** the parser reports several errors per
 input: after a syntax error it skips ahead to a token you named (usually `;` or `}`), repairs its stack and goes on.
 Recovery is off unless you name at least one token, and then everything else behaves as before. Nothing in the
