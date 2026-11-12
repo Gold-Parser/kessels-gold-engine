@@ -1,0 +1,1 @@
+{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"lexical-error","source":"kessels-gold","message":"unexpected character `[D83D]`","data":{"file":"astral.input","label":"not recognised","found":{"symbol":"Error","text":"�"},"expected":[]}}

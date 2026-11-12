@@ -17,6 +17,10 @@ error: expected `Number` or `(`, found `;`
   |     ^ unexpected token
 
 1 error found
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+lsp:
+[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
 
 == 3: 1 2; 3 + ; 4 * ; 5;  [sync ; }] ==
 status: SyntaxError
@@ -43,6 +47,10 @@ error: expected `Number` or `(`, found `;`
   |                ^ unexpected token
 
 3 errors found
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `2`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":2,"line":1,"column":3},"end":{"offset":3,"line":1,"column":4}},"found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":";","text":";"},"expected":["Number","("]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":15,"line":1,"column":16},"end":{"offset":16,"line":1,"column":17}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+lsp:
+[{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `2`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"]}},{"range":{"start":{"line":0,"character":9},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}},{"range":{"start":{"line":0,"character":15},"end":{"line":0,"character":16}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
 
 == 4: { 1 + ; 2; } 3;  [sync ; }] ==
 status: SyntaxError
@@ -57,6 +65,10 @@ error: expected `Number` or `(`, found `;`
   |       ^ unexpected token
 
 1 error found
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":6,"line":1,"column":7},"end":{"offset":7,"line":1,"column":8}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+lsp:
+[{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
 
 == 5: 1 + 2; $ 3; 4 @ 5;  [sync ; }] ==
 status: LexicalError
@@ -83,6 +95,10 @@ error: expected `+`, `-`, `*` or `;`, found `5`
   |                 ^ unexpected token
 
 3 errors found
+json:
+[{"severity":"error","code":"lexical-error","message":"unexpected character `$`","label":"not recognised","source":"input.txt","range":{"start":{"offset":7,"line":1,"column":8},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"Error","text":"$"},"expected":[]},{"severity":"error","code":"lexical-error","message":"unexpected character `@`","label":"not recognised","source":"input.txt","range":{"start":{"offset":14,"line":1,"column":15},"end":{"offset":15,"line":1,"column":16}},"found":{"symbol":"Error","text":"@"},"expected":[]},{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `5`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":16,"line":1,"column":17},"end":{"offset":17,"line":1,"column":18}},"found":{"symbol":"Number","text":"5"},"expected":["+","-","*",";"]}]
+lsp:
+[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"severity":1,"code":"lexical-error","source":"kessels-gold","message":"unexpected character `$`","data":{"file":"input.txt","label":"not recognised","found":{"symbol":"Error","text":"$"},"expected":[]}},{"range":{"start":{"line":0,"character":14},"end":{"line":0,"character":15}},"severity":1,"code":"lexical-error","source":"kessels-gold","message":"unexpected character `@`","data":{"file":"input.txt","label":"not recognised","found":{"symbol":"Error","text":"@"},"expected":[]}},{"range":{"start":{"line":0,"character":16},"end":{"line":0,"character":17}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `5`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"5"},"expected":["+","-","*",";"]}}]
 
 == 6: (1 +; 2; 3;  [sync ; }] ==
 status: SyntaxError
@@ -97,6 +113,10 @@ error: expected `Number` or `(`, found `;`
   |     ^ unexpected token
 
 1 error found
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+lsp:
+[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
 
 == 7: 4; (1 + ; 5;  [sync ; }] ==
 status: SyntaxError
@@ -111,6 +131,10 @@ error: expected `Number` or `(`, found `;`
   |         ^ unexpected token
 
 1 error found
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":8,"line":1,"column":9},"end":{"offset":9,"line":1,"column":10}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+lsp:
+[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":9}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
 
 == 8: 1 + 2  [sync ; }] ==
 status: SyntaxError
@@ -125,6 +149,10 @@ error: expected `+`, `-`, `*` or `;`, found end of input
   |      ^ unexpected end of input
 
 1 error found
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found end of input","label":"unexpected end of input","source":"input.txt","range":{"start":{"offset":5,"line":1,"column":6},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"]}]
+lsp:
+[{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found end of input","data":{"file":"input.txt","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"]}}]
 
 == 9: 1; 2 + 3  [sync ; }] ==
 status: SyntaxError
@@ -139,6 +167,10 @@ error: expected `+`, `-`, `*` or `;`, found end of input
   |         ^ unexpected end of input
 
 1 error found
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found end of input","label":"unexpected end of input","source":"input.txt","range":{"start":{"offset":8,"line":1,"column":9},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"]}]
+lsp:
+[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":8}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found end of input","data":{"file":"input.txt","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"]}}]
 
 == 10: 1 +\n;\n2 * ;\n3;  [sync ; }] ==
 status: SyntaxError
@@ -161,6 +193,10 @@ error: expected `Number` or `(`, found `;`
   |     ^ unexpected token
 
 2 errors found
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":2,"column":1},"end":{"offset":5,"line":2,"column":2}},"found":{"symbol":";","text":";"},"expected":["Number","("]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":10,"line":3,"column":5},"end":{"offset":11,"line":3,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+lsp:
+[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}},{"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
 
 == 11: 1 2; 3 + ; 4 * ; 5;  [max_errors=2] ==
 status: SyntaxError
@@ -181,6 +217,10 @@ error: expected `Number` or `(`, found `;`
   |          ^ unexpected token
 
 2 errors found (stopped after 2: too many errors)
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `2`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":2,"line":1,"column":3},"end":{"offset":3,"line":1,"column":4}},"found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+lsp:
+[{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `2`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"]}},{"range":{"start":{"line":0,"character":9},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
 
 == 12: 1 + ; 2;  [no recovery] ==
 status: SyntaxError
@@ -193,5 +233,9 @@ error: expected `Number` or `(`, found `;`
   |
 1 | 1 + ; 2;
   |     ^ unexpected token
+json:
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+lsp:
+[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
 
 unknown sync token: rejected

@@ -1,0 +1,1 @@
+{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*`, `/` or end of input, found `2`","data":{"file":"two_numbers.input","label":"unexpected token","found":{"symbol":"Number","text":"2"},"expected":["+","-","*","/","EOF"]}}

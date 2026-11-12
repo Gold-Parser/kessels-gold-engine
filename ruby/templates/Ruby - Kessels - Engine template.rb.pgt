@@ -105,9 +105,21 @@ class Interpreter
 end
 
 def main(argv)
-  # Usage: <program> [--pretty] [input-file]. --pretty prints compiler-style error messages.
-  pretty = argv.include?('--pretty')
-  file_name = argv.reject { |arg| arg == '--pretty' }.first || 'Example.input'
+  # Usage: <program> [--pretty | --diagnostics=text|json|json-pretty|lsp] [input-file]. --pretty is
+  # --diagnostics=text: compiler-style error messages; json and lsp print the structured Diagnostic.
+  style = nil
+  files = []
+  argv.each do |arg|
+    if arg == '--pretty' then style = 'text'
+    elsif arg.start_with?('--diagnostics=') then style = arg.delete_prefix('--diagnostics=')
+    else files << arg
+    end
+  end
+  unless [nil, 'text', 'json', 'json-pretty', 'lsp'].include?(style)
+    puts "Unknown diagnostics style: #{style}"
+    return 1
+  end
+  file_name = files.first || 'Example.input'
 
   # Load the input file into memory.
   begin
@@ -125,8 +137,14 @@ def main(argv)
 
   # Show a message about the parser result.
   case result.status
-  when ->(status) { pretty && status != GoldEngine::ParseStatus::ACCEPT }
-    puts GoldEngine::Diagnostics.format_error(grammar, result, text, file_name)
+  when ->(status) { style && status != GoldEngine::ParseStatus::ACCEPT }
+    diagnostic = GoldEngine::Diagnostics.diagnose(grammar, result, file_name)
+    puts case style
+         when 'json' then GoldEngine::Diagnostics.render_json(diagnostic)
+         when 'json-pretty' then GoldEngine::Diagnostics.render_json(diagnostic, true)
+         when 'lsp' then GoldEngine::Diagnostics.render_lsp(diagnostic)
+         else GoldEngine::Diagnostics.render_text(diagnostic, text)
+         end
   when GoldEngine::ParseStatus::MEMORY_ERROR
     puts 'Error: not enough memory to parse the input.'
   when GoldEngine::ParseStatus::LEXICAL_ERROR

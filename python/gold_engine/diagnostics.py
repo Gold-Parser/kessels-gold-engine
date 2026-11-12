@@ -6,6 +6,7 @@ Added on top of the Kessels engine port; the layout is identical in every langua
 from __future__ import annotations
 
 import struct
+from dataclasses import dataclass
 
 from .enums import ActionKind, ParseStatus, SymbolKind
 from .grammar import Grammar
@@ -45,38 +46,203 @@ def exact_expected_symbols(grammar: Grammar, lalr_stack: "tuple[int, ...] | list
     return [s for s in terminals if LalrMachine.accepts(grammar, lalr_stack, s)]
 
 
-def format_error(grammar: Grammar, result: ParseResult, text: Utf16Text, source_name: str = "<input>") -> str | None:
-    """Multi-line message for a failed parse, ``None`` when the parse was accepted."""
+@dataclass(frozen=True)
+class Position:
+    """A place in the input: UTF-16 code-unit ``offset`` from the start, 1-based ``line`` and ``column``."""
+    offset: int
+    line: int
+    column: int
+
+
+@dataclass(frozen=True)
+class Range:
+    """``start`` is the first unit of the offending token, ``end`` the position just after it (equal for the end of
+    input)."""
+    start: Position
+    end: Position
+
+
+@dataclass(frozen=True)
+class Found:
+    """The token the parser stopped at: the grammar's name for its symbol (``EOF`` at the end of the input) and its
+    text (``None`` at the end of the input; lone surrogates are replaced by U+FFFD)."""
+    symbol: str
+    text: str | None
+
+
+@dataclass(frozen=True)
+class Diagnostic:
+    """A failed parse as data (see docs/DIAGNOSTICS.md); the renderers turn it into text, JSON or LSP.
+
+    ``code`` is one of ``syntax-error``, ``lexical-error``, ``tokenizer-error``, ``comment-error``, ``memory-error``.
+    ``message`` is the first line of the text form without ``error: ``, ``label`` the text under the underline.
+    ``expected`` are the grammar's names of the terminals that could follow, in index order with ``EOF`` last
+    (empty unless this is a syntax error). ``range``, ``found`` and ``label`` are ``None`` for a memory error."""
+    severity: str
+    code: str
+    message: str
+    label: str | None
+    source: str
+    range: Range | None
+    found: Found | None
+    expected: tuple[str, ...]
+
+
+def diagnose(grammar: Grammar, result: ParseResult, source_name: str = "<input>") -> Diagnostic | None:
+    """The data step of :func:`format_error`: a :class:`Diagnostic` for a failed parse, ``None`` when it was accepted.
+    It needs no source text; :func:`render_text` does."""
     status, token = result.status, result.token
     if status is ParseStatus.ACCEPT:
         return None
     if status is ParseStatus.MEMORY_ERROR:
-        return "error: out of memory"
+        return Diagnostic("error", "memory-error", "out of memory", None, source_name, None, None, ())
     data = token.data if token is not None else None
     shown = _quote(data) if data is not None else None
+    expected_names: list[str] = []
     if status is ParseStatus.SYNTAX_ERROR:
-        found = shown if shown is not None else "end of input"
+        found_text = shown if shown is not None else "end of input"
         expected = (exact_expected_symbols(grammar, result.lalr_stack) if result.lalr_stack
                     else expected_symbols(grammar, result.lalr_state))
         names = [_name(grammar, s) for s in expected]
+        expected_names = [grammar.symbols[s].name for s in expected]
         if names:
-            message = f"expected {_list(names)}, found {found}"
+            message = f"expected {_list(names)}, found {found_text}"
         else:
-            message = f"unexpected {found}"
+            message = f"unexpected {found_text}"
         if len(names) == 1:
             label = f"expected {names[0]} here"
         else:
             label = "unexpected token" if shown is not None else "unexpected end of input"
+        code = "syntax-error"
     elif status is ParseStatus.LEXICAL_ERROR:
-        message, label = f"unexpected character {shown or 'end of input'}", "not recognised"
+        message, label, code = f"unexpected character {shown or 'end of input'}", "not recognised", "lexical-error"
     elif status is ParseStatus.TOKEN_ERROR:
-        message, label = f"invalid token {shown or 'end of input'}", "invalid token"
+        message, label, code = f"invalid token {shown or 'end of input'}", "invalid token", "tokenizer-error"
     else:  # COMMENT_ERROR
-        message, label = "unterminated comment", "comment starts here"
+        message, label, code = "unterminated comment", "comment starts here", "comment-error"
     if token is None:
-        return f"error: {message}"
-    length = len(data) if data is not None else 0
-    return "\n".join([f"error: {message}"] + _snippet(text, token.line, token.column, length, label, source_name))
+        return Diagnostic("error", code, message, None, source_name, None, None, tuple(expected_names))
+    where = Range(Position(token.offset, token.line, token.column),
+                  Position(token.end_offset, token.end_line, token.end_column))
+    text = None if data is None else data.tobytes().decode("utf-16-le", "replace")
+    return Diagnostic("error", code, message, label, source_name, where,
+                      Found(grammar.symbols[token.symbol].name, text), tuple(expected_names))
+
+
+def diagnose_all(grammar: Grammar, result: ParseResult, source_name: str = "<input>") -> list[Diagnostic]:
+    """Every error of a parse: the recovered errors (``ParserOptions.sync_tokens``) in input order, or the single
+    error, or ``[]`` for an accepted parse."""
+    results = result.errors or [result]
+    return [d for d in (diagnose(grammar, r, source_name) for r in results) if d is not None]
+
+
+def render_text(diagnostic: Diagnostic, text: Utf16Text) -> str:
+    """The compiler-style message (see docs/DIAGNOSTICS.md) of a diagnostic; ``text`` is the parsed input."""
+    head = f"{diagnostic.severity}: {diagnostic.message}"
+    where = diagnostic.range
+    if where is None:
+        return head
+    length = where.end.offset - where.start.offset
+    return "\n".join([head] + _snippet(text, where.start.line, where.start.column, length, diagnostic.label or "",
+                                       diagnostic.source))
+
+
+def format_error(grammar: Grammar, result: ParseResult, text: Utf16Text, source_name: str = "<input>") -> str | None:
+    """Multi-line message for a failed parse, ``None`` when the parse was accepted.
+    ``render_text(diagnose(...), text)``: the data step and the render step in one call."""
+    diagnostic = diagnose(grammar, result, source_name)
+    return None if diagnostic is None else render_text(diagnostic, text)
+
+
+# ---- JSON and LSP -------------------------------------------------------------------------------------------------
+# One writer, so the output is byte-identical in every language: keys in a fixed order, no spaces when compact,
+# JSON.stringify(value, null, 2) layout when pretty; only ", \, and control characters are escaped.
+
+
+def _escape(text: str) -> str:
+    out = ['"']
+    for ch in text:
+        code = ord(ch)
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif code < 0x20:
+            out.append({8: "\\b", 9: "\\t", 10: "\\n", 12: "\\f", 13: "\\r"}.get(code, f"\\u{code:04x}"))
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _dump(value: object, pretty: bool, level: int = 0) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return _escape(value)
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        items = [f"{_escape(k)}:{' ' if pretty else ''}{_dump(v, pretty, level + 1)}" for k, v in value.items()]
+    else:
+        if not value:
+            return "[]"
+        items = [_dump(v, pretty, level + 1) for v in value]
+    opening, closing = ("{", "}") if isinstance(value, dict) else ("[", "]")
+    if not pretty:
+        return opening + ",".join(items) + closing
+    inner, outer = "  " * (level + 1), "  " * level
+    return opening + "\n" + ",\n".join(inner + i for i in items) + "\n" + outer + closing
+
+
+def _position(position: Position) -> dict:
+    return {"offset": position.offset, "line": position.line, "column": position.column}
+
+
+def _found(found: Found | None) -> dict | None:
+    return None if found is None else {"symbol": found.symbol, "text": found.text}
+
+
+def _json_object(d: Diagnostic) -> dict:
+    where = None if d.range is None else {"start": _position(d.range.start), "end": _position(d.range.end)}
+    return {"severity": d.severity, "code": d.code, "message": d.message, "label": d.label, "source": d.source,
+            "range": where, "found": _found(d.found), "expected": list(d.expected)}
+
+
+def _lsp_object(d: Diagnostic, tool: str) -> dict:
+    # LSP positions are 0-based; "character" counts UTF-16 code units, which is what columns are here.
+    if d.range is None:
+        start = end = {"line": 0, "character": 0}
+    else:
+        start = {"line": d.range.start.line - 1, "character": d.range.start.column - 1}
+        end = {"line": d.range.end.line - 1, "character": d.range.end.column - 1}
+    return {"range": {"start": start, "end": end}, "severity": 1, "code": d.code, "source": tool, "message": d.message,
+            "data": {"file": d.source, "label": d.label, "found": _found(d.found), "expected": list(d.expected)}}
+
+
+def render_json(diagnostic: Diagnostic, pretty: bool = False) -> str:
+    """One diagnostic as a JSON object: ``severity code message label source range found expected``."""
+    return _dump(_json_object(diagnostic), pretty)
+
+
+def render_json_list(diagnostics: "list[Diagnostic]", pretty: bool = False) -> str:
+    """A JSON array of :func:`render_json` objects (``[]`` for none)."""
+    return _dump([_json_object(d) for d in diagnostics], pretty)
+
+
+def render_lsp(diagnostic: Diagnostic, pretty: bool = False, tool: str = "kessels-gold") -> str:
+    """One diagnostic as a Language Server Protocol ``Diagnostic`` object (0-based ``range``, ``severity`` 1 =
+    Error, ``code``, ``source`` = ``tool``, ``message``); the rest (file, label, found, expected) is in ``data``."""
+    return _dump(_lsp_object(diagnostic, tool), pretty)
+
+
+def render_lsp_list(diagnostics: "list[Diagnostic]", pretty: bool = False, tool: str = "kessels-gold") -> str:
+    """A JSON array of LSP diagnostics: the ``diagnostics`` member of ``textDocument/publishDiagnostics``."""
+    return _dump([_lsp_object(d, tool) for d in diagnostics], pretty)
 
 
 def format_errors(grammar: Grammar, result: ParseResult, text: Utf16Text, source_name: str = "<input>") -> str | None:

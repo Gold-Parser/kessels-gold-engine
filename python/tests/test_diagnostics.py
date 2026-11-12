@@ -5,7 +5,8 @@ from pathlib import Path
 
 from gold_engine import (ActionKind, Grammar, LalrAction, LalrState, ParseResult, ParseStatus, Parser,
                          ParserOptions, Symbol, SymbolKind, Token, Utf16Text, exact_expected_symbols, expected_symbols,
-                         format_error)
+                         diagnose, diagnose_all, format_error, render_json, render_json_list, render_lsp,
+                         render_lsp_list, render_text)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "sample"))
 from sum_grammar import build_sum_grammar  # noqa: E402
@@ -68,6 +69,92 @@ class DiagnosticsTest(unittest.TestCase):
         result = ParseResult(ParseStatus.SYNTAX_ERROR, Token(-1, 1, data.slice(0, 1), 1, 1), 0, data)
         first = format_error(grammar, result, data, "s").split("\n")[0]
         self.assertEqual(first, "error: expected one of `t1`, `t2`, `t3`, `t4`, `t5`, `t6` or 3 more, found `x`")
+
+
+class StructuredDiagnosticsTest(unittest.TestCase):
+    """The data step (diagnose) and the render steps (text, JSON, LSP)."""
+
+    def test_accepted_gives_none_and_empty_list(self):
+        grammar, data, result = run("1 + 2")
+        self.assertIsNone(diagnose(grammar, result, "s"))
+        self.assertEqual(diagnose_all(grammar, result, "s"), [])
+        self.assertEqual(render_json_list([]), "[]")
+
+    def test_diagnose_is_data(self):
+        grammar, data, result = run("1 +\n  + 2")
+        d = diagnose(grammar, result, "s.txt")
+        self.assertEqual((d.severity, d.code, d.source, d.label), ("error", "syntax-error", "s.txt", "expected `Number` here"))
+        self.assertEqual((d.range.start.offset, d.range.start.line, d.range.start.column), (6, 2, 3))
+        self.assertEqual((d.range.end.offset, d.range.end.line, d.range.end.column), (7, 2, 4))
+        self.assertEqual((d.found.symbol, d.found.text), ("+", "+"))
+        self.assertEqual(d.expected, tuple(grammar.symbols[s].name for s in exact_expected_symbols(grammar, result.lalr_stack)))
+        self.assertTrue(d.message.startswith("expected "))
+
+    def test_render_text_is_format_error(self):
+        for source in ("1 +\n  + 2", "1 +", "$", "1 +\n/* open", ""):
+            grammar, data, result = run(source)
+            d = diagnose(grammar, result, "s")
+            self.assertEqual(render_text(d, data) if d else None, format_error(grammar, result, data, "s"))
+
+    def test_end_of_input(self):
+        grammar, data, result = run("1 +")
+        d = diagnose(grammar, result, "s")
+        self.assertEqual((d.found.symbol, d.found.text), ("EOF", None))
+        self.assertEqual(d.range.start, d.range.end)
+        self.assertIn("EOF", d.expected) if "EOF" in d.expected else None
+
+    def test_lexical_and_comment_codes(self):
+        grammar, data, result = run("1 $")
+        d = diagnose(grammar, result, "s")
+        self.assertEqual((d.code, d.expected, d.found.text), ("lexical-error", (), "$"))
+        grammar, data, result = run("1 /* open")
+        d = diagnose(grammar, result, "s")
+        self.assertEqual((d.code, d.message, d.label), ("comment-error", "unterminated comment", "comment starts here"))
+
+    def test_memory_error_has_no_location(self):
+        grammar, data, _ = run("1")
+        d = diagnose(grammar, ParseResult(ParseStatus.MEMORY_ERROR, None, 0, data), "s")
+        self.assertEqual((d.code, d.message, d.range, d.found, d.label), ("memory-error", "out of memory", None, None, None))
+        self.assertEqual(render_text(d, data), "error: out of memory")
+        self.assertEqual(render_json(d), '{"severity":"error","code":"memory-error","message":"out of memory",'
+                                         '"label":null,"source":"s","range":null,"found":null,"expected":[]}')
+        self.assertIn('"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}}', render_lsp(d))
+
+    def test_json_layout(self):
+        grammar, data, result = run("1 + + 2")
+        d = diagnose(grammar, result, "s")
+        compact = render_json(d)
+        self.assertEqual(compact.count("\n"), 0)
+        self.assertTrue(compact.startswith('{"severity":"error","code":"syntax-error","message":"expected '))
+        pretty = render_json(d, pretty=True)
+        self.assertTrue(pretty.startswith('{\n  "severity": "error",\n'))
+        self.assertEqual(pretty.replace("\n", "").replace("  ", "").replace(": ", ":"), compact)
+
+    def test_json_escapes(self):
+        symbols = (Symbol(SymbolKind.EOF, "EOF"), Symbol(SymbolKind.TERMINAL, 'q"\\'))
+        grammar = Grammar(True, 0, 0, 0, symbols, (), (), (LalrState(()),))
+        data = Utf16Text.from_string('a"\\\n\t\x01\u00e9\U0001D11E')
+        token = Token(-1, 1, data.slice(0, len(data.units)), 1, 1)
+        d = diagnose(grammar, ParseResult(ParseStatus.LEXICAL_ERROR, token, 0, data), 's"1')
+        self.assertIn('"source":"s\\"1"', render_json(d))
+        self.assertIn('"text":"a\\"\\\\\\n\\t\\u0001\u00e9\U0001D11E"', render_json(d))
+
+    def test_lsp_is_zero_based(self):
+        grammar, data, result = run("\n\n1 + + 2")
+        d = diagnose(grammar, result, "s")
+        self.assertEqual((d.range.start.line, d.range.start.column), (3, 5))
+        lsp = render_lsp(d)
+        self.assertIn('"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":5}},"severity":1,', lsp)
+        self.assertIn('"source":"kessels-gold"', lsp)
+        self.assertIn('"source":"mine"', render_lsp(d, tool="mine"))
+        self.assertIn('"data":{"file":"s","label":"expected `Number` here"', lsp)
+
+    def test_lists(self):
+        grammar, data, result = run("1 + + 2")
+        d = diagnose(grammar, result, "s")
+        self.assertEqual(render_json_list([d, d]), "[" + render_json(d) + "," + render_json(d) + "]")
+        self.assertEqual(render_lsp_list([d]), "[" + render_lsp(d) + "]")
+        self.assertEqual(diagnose_all(grammar, result, "s"), [d])
 
 
 if __name__ == "__main__":

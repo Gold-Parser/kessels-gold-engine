@@ -51,6 +51,9 @@ class function TUtf16Text.FromBytes(const ABytes: TBytes): TUtf16Text;
 var
   Encoding: TEncoding;
   Skip, Size: Integer;
+{$IFDEF FPC}
+  Raw: RawByteString;
+{$ENDIF}
 begin
   Size := System.Length(ABytes);
   Skip := 0;
@@ -69,6 +72,15 @@ begin
   end;
   if Size - Skip <= 0 then
     Result := TUtf16Text.Create('')
+{$IFDEF FPC}
+  else if Encoding = TEncoding.UTF8 then
+  begin
+    { Free Pascal's TEncoding.UTF8 converts through the system code page; decode explicitly. }
+    SetString(Raw, PAnsiChar(@ABytes[Skip]), Size - Skip);
+    SetCodePage(Raw, CP_UTF8, False);
+    Result := TUtf16Text.Create(UTF8Decode(Raw));
+  end
+{$ENDIF}
   else
     Result := TUtf16Text.Create(Encoding.GetString(ABytes, Skip, Size - Skip));
 end;

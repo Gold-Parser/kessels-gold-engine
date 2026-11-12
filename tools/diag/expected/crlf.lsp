@@ -1,0 +1,1 @@
+{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number`, `-` or `(`, found `+`","data":{"file":"crlf.input","label":"unexpected token","found":{"symbol":"+","text":"+"},"expected":["Number","-","("]}}

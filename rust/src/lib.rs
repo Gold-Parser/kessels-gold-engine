@@ -28,7 +28,10 @@ mod trace;
 pub mod tree;
 
 pub use charset::CharSet;
-pub use diagnostics::{exact_expected_symbols, expected_symbols, format_error, format_errors};
+pub use diagnostics::{
+    diagnose, diagnose_all, exact_expected_symbols, expected_symbols, format_error, format_errors, render_json,
+    render_json_list, render_lsp, render_lsp_list, render_text, Diagnostic, Found, Position, Range,
+};
 pub use enums::{ActionKind, ParseStatus, SymbolKind};
 pub use flat_tables::FlatTables;
 pub use grammar::{

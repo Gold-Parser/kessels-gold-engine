@@ -99,13 +99,40 @@ func FormatErrors(g *Grammar, result ParseResult, text *Utf16Text, sourceName st
 	return strings.Join(blocks, "\n\n") + "\n\n" + summary
 }
 
-// FormatError returns a multi-line message for a failed parse, or "" when the parse was accepted.
-func FormatError(g *Grammar, result ParseResult, text *Utf16Text, sourceName string) string {
+// Position is a point in the input: Offset is a UTF-16 code-unit index; Line and Column are 1-based.
+type Position struct{ Offset, Line, Column int }
+
+// Range is the half-open range of the offending token.
+type Range struct{ Start, End Position }
+
+// Found is the token that was found; Text is nil at the end of input.
+type Found struct {
+	Symbol string
+	Text   *string
+}
+
+// Diagnostic is a structured error (see docs/DIAGNOSTICS.md): the data step of FormatError. Range, Found and Label
+// are nil without a token; Expected holds terminal names (EOF is "EOF") and is empty unless the error is a syntax
+// error. Code is syntax-error, lexical-error, tokenizer-error, comment-error or memory-error.
+type Diagnostic struct {
+	Severity string
+	Code     string
+	Message  string
+	Label    *string
+	Source   string
+	Range    *Range
+	Found    *Found
+	Expected []string
+}
+
+// Diagnose is the data step of FormatError: the Diagnostic of a failed parse, nil when it was accepted. It needs
+// no source text.
+func Diagnose(g *Grammar, result ParseResult, sourceName string) *Diagnostic {
 	switch result.Status {
 	case ParseAccept:
-		return ""
+		return nil
 	case ParseMemoryError:
-		return "error: out of memory"
+		return &Diagnostic{Severity: "error", Code: "memory-error", Message: "out of memory", Source: sourceName, Expected: []string{}}
 	}
 	token := result.Token
 	hasData := token != nil && token.HasData
@@ -114,7 +141,8 @@ func FormatError(g *Grammar, result ParseResult, text *Utf16Text, sourceName str
 		shown = diagQuote(token.Data)
 		found = shown
 	}
-	var message, label string
+	var message, label, code string
+	expectedNames := []string{}
 	switch result.Status {
 	case ParseSyntaxError:
 		var names []string
@@ -124,6 +152,7 @@ func FormatError(g *Grammar, result ParseResult, text *Utf16Text, sourceName str
 		}
 		for _, symbol := range expected {
 			names = append(names, diagSymbolName(g, symbol))
+			expectedNames = append(expectedNames, g.Symbols[symbol].Name)
 		}
 		if len(names) == 0 {
 			message = "unexpected " + found
@@ -138,22 +167,245 @@ func FormatError(g *Grammar, result ParseResult, text *Utf16Text, sourceName str
 		default:
 			label = "unexpected end of input"
 		}
+		code = "syntax-error"
 	case ParseLexicalError:
-		message, label = "unexpected character "+found, "not recognised"
+		message, label, code = "unexpected character "+found, "not recognised", "lexical-error"
 	case ParseTokenError:
-		message, label = "invalid token "+found, "invalid token"
+		message, label, code = "invalid token "+found, "invalid token", "tokenizer-error"
 	default:
-		message, label = "unterminated comment", "comment starts here"
+		message, label, code = "unterminated comment", "comment starts here", "comment-error"
 	}
+	d := &Diagnostic{Severity: "error", Code: code, Message: message, Source: sourceName, Expected: expectedNames}
 	if token == nil {
-		return "error: " + message
+		return d
 	}
-	length := 0
+	d.Label = &label
+	d.Range = &Range{
+		Start: Position{token.Offset, token.Line, token.Column},
+		End:   Position{token.EndOffset, token.EndLine, token.EndColumn},
+	}
+	d.Found = &Found{Symbol: g.Symbols[token.Symbol].Name}
 	if hasData {
-		length = len(token.Data)
+		text := token.DataText() // a lone surrogate decodes to U+FFFD
+		d.Found.Text = &text
 	}
-	lines := append([]string{"error: " + message}, diagSnippet(text, token.Line, token.Column, length, label, sourceName)...)
+	return d
+}
+
+// DiagnoseAll returns every error of a parse: the recovered errors in input order, or the single error, or nil for
+// an accepted parse.
+func DiagnoseAll(g *Grammar, result ParseResult, sourceName string) []*Diagnostic {
+	results := result.Errors
+	if len(results) == 0 {
+		results = []ParseResult{result}
+	}
+	var out []*Diagnostic
+	for _, r := range results {
+		if d := Diagnose(g, r, sourceName); d != nil {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// RenderText is the render step: the compiler-style message of a diagnostic; text is the parsed input.
+func RenderText(d *Diagnostic, text *Utf16Text) string {
+	head := d.Severity + ": " + d.Message
+	if d.Range == nil {
+		return head
+	}
+	label := ""
+	if d.Label != nil {
+		label = *d.Label
+	}
+	length := d.Range.End.Offset - d.Range.Start.Offset
+	lines := append([]string{head}, diagSnippet(text, d.Range.Start.Line, d.Range.Start.Column, length, label, d.Source)...)
 	return strings.Join(lines, "\n")
+}
+
+// FormatError returns a multi-line message for a failed parse, or "" when the parse was accepted:
+// RenderText(Diagnose(...), text).
+func FormatError(g *Grammar, result ParseResult, text *Utf16Text, sourceName string) string {
+	d := Diagnose(g, result, sourceName)
+	if d == nil {
+		return ""
+	}
+	return RenderText(d, text)
+}
+
+// ---- JSON and LSP: one writer, so the output is byte-identical in every language ----
+
+type diagField struct {
+	key   string
+	value any
+}
+
+// diagObject is an ordered JSON object; values are nil, int, string, *string, diagObject or []any.
+type diagObject []diagField
+
+func diagEscape(b *strings.Builder, text string) {
+	b.WriteByte('"')
+	for _, c := range text {
+		switch {
+		case c == '"':
+			b.WriteString(`\"`)
+		case c == '\\':
+			b.WriteString(`\\`)
+		case c == '\b':
+			b.WriteString(`\b`)
+		case c == '\t':
+			b.WriteString(`\t`)
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\f':
+			b.WriteString(`\f`)
+		case c == '\r':
+			b.WriteString(`\r`)
+		case c < 0x20:
+			fmt.Fprintf(b, `\u%04x`, c)
+		default:
+			b.WriteRune(c)
+		}
+	}
+	b.WriteByte('"')
+}
+
+func diagDump(b *strings.Builder, value any, pretty bool, level int) {
+	var count int
+	var isObject bool
+	switch v := value.(type) {
+	case nil:
+		b.WriteString("null")
+		return
+	case *string:
+		if v == nil {
+			b.WriteString("null")
+		} else {
+			diagEscape(b, *v)
+		}
+		return
+	case int:
+		b.WriteString(strconv.Itoa(v))
+		return
+	case string:
+		diagEscape(b, v)
+		return
+	case diagObject:
+		count, isObject = len(v), true
+	case []any:
+		count = len(v)
+	}
+	open, closing := byte('['), byte(']')
+	if isObject {
+		open, closing = '{', '}'
+	}
+	b.WriteByte(open)
+	if count == 0 {
+		b.WriteByte(closing)
+		return
+	}
+	for i := 0; i < count; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		if pretty {
+			b.WriteByte('\n')
+			b.WriteString(strings.Repeat("  ", level+1))
+		}
+		if isObject {
+			field := value.(diagObject)[i]
+			diagEscape(b, field.key)
+			b.WriteByte(':')
+			if pretty {
+				b.WriteByte(' ')
+			}
+			diagDump(b, field.value, pretty, level+1)
+		} else {
+			diagDump(b, value.([]any)[i], pretty, level+1)
+		}
+	}
+	if pretty {
+		b.WriteByte('\n')
+		b.WriteString(strings.Repeat("  ", level))
+	}
+	b.WriteByte(closing)
+}
+
+func diagToString(value any, pretty bool) string {
+	var b strings.Builder
+	diagDump(&b, value, pretty, 0)
+	return b.String()
+}
+
+func diagPosition(p Position) diagObject {
+	return diagObject{{"offset", p.Offset}, {"line", p.Line}, {"column", p.Column}}
+}
+
+func diagFound(f *Found) any {
+	if f == nil {
+		return nil
+	}
+	return diagObject{{"symbol", f.Symbol}, {"text", f.Text}}
+}
+
+func diagExpected(d *Diagnostic) []any {
+	out := make([]any, len(d.Expected))
+	for i, name := range d.Expected {
+		out[i] = name
+	}
+	return out
+}
+
+func diagJSONObject(d *Diagnostic) diagObject {
+	var where any
+	if d.Range != nil {
+		where = diagObject{{"start", diagPosition(d.Range.Start)}, {"end", diagPosition(d.Range.End)}}
+	}
+	return diagObject{
+		{"severity", d.Severity}, {"code", d.Code}, {"message", d.Message}, {"label", d.Label},
+		{"source", d.Source}, {"range", where}, {"found", diagFound(d.Found)}, {"expected", diagExpected(d)},
+	}
+}
+
+func diagLSPObject(d *Diagnostic, tool string) diagObject {
+	start := diagObject{{"line", 0}, {"character", 0}}
+	end := diagObject{{"line", 0}, {"character", 0}}
+	if d.Range != nil {
+		start = diagObject{{"line", d.Range.Start.Line - 1}, {"character", d.Range.Start.Column - 1}}
+		end = diagObject{{"line", d.Range.End.Line - 1}, {"character", d.Range.End.Column - 1}}
+	}
+	return diagObject{
+		{"range", diagObject{{"start", start}, {"end", end}}}, {"severity", 1}, {"code", d.Code}, {"source", tool},
+		{"message", d.Message},
+		{"data", diagObject{{"file", d.Source}, {"label", d.Label}, {"found", diagFound(d.Found)}, {"expected", diagExpected(d)}}},
+	}
+}
+
+// RenderJSON renders one diagnostic as a JSON object: severity code message label source range found expected.
+func RenderJSON(d *Diagnostic, pretty bool) string { return diagToString(diagJSONObject(d), pretty) }
+
+// RenderJSONList renders a JSON array of RenderJSON objects ("[]" for none).
+func RenderJSONList(ds []*Diagnostic, pretty bool) string {
+	items := make([]any, len(ds))
+	for i, d := range ds {
+		items[i] = diagJSONObject(d)
+	}
+	return diagToString(items, pretty)
+}
+
+// RenderLSP renders one diagnostic as a Language Server Protocol Diagnostic object (0-based range, severity 1 =
+// Error); tool is the source, conventionally "kessels-gold".
+func RenderLSP(d *Diagnostic, pretty bool, tool string) string {
+	return diagToString(diagLSPObject(d, tool), pretty)
+}
+
+// RenderLSPList renders the diagnostics array of textDocument/publishDiagnostics.
+func RenderLSPList(ds []*Diagnostic, pretty bool, tool string) string {
+	items := make([]any, len(ds))
+	for i, d := range ds {
+		items[i] = diagLSPObject(d, tool)
+	}
+	return diagToString(items, pretty)
 }
 
 func diagSymbolName(g *Grammar, symbol int) string {

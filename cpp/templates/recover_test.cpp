@@ -77,6 +77,9 @@ int main() {
                   << "\n";
         if (const auto message = kessels::gold::format_errors(grammar, result, *text, "input.txt")) {
             std::cout << "diagnostics:\n" << *message << "\n";
+            const auto errors = kessels::gold::diagnose_all(grammar, result, "input.txt");
+            std::cout << "json:\n" << kessels::gold::render_json_list(errors) << "\n";
+            std::cout << "lsp:\n" << kessels::gold::render_lsp_list(errors) << "\n";
         }
         std::cout << "\n";
     }

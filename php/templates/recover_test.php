@@ -50,6 +50,9 @@ foreach ($cases as $index => [$source, $syncTokens, $limit]) {
     $message = Diagnostics::formatErrors($grammar, $result, $text, 'input.txt');
     if ($message !== null) {
         echo "diagnostics:\n", $message, "\n";
+        $errors = Diagnostics::diagnoseAll($grammar, $result, 'input.txt');
+        echo "json:\n", Diagnostics::renderJsonList($errors), "\n";
+        echo "lsp:\n", Diagnostics::renderLspList($errors), "\n";
     }
     echo "\n";
 }

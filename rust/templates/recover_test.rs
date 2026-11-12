@@ -2,7 +2,7 @@
 //! The output is compared with tools/pgt/recover_expected.txt, which every language reproduces.
 #![allow(non_snake_case)]
 
-use gold_engine::{format_errors, tree, ParseOptions, Parser, Utf16Text};
+use gold_engine::{diagnose_all, format_errors, render_json_list, render_lsp_list, tree, ParseOptions, Parser, Utf16Text};
 
 mod Stmts_grammar;
 
@@ -46,6 +46,9 @@ fn main() {
         if let Some(message) = format_errors(&grammar, &result, &text, "input.txt") {
             println!("diagnostics:");
             println!("{message}");
+            let errors = diagnose_all(&grammar, &result, "input.txt");
+            println!("json:\n{}", render_json_list(&errors, false));
+            println!("lsp:\n{}", render_lsp_list(&errors, false, "kessels-gold"));
         }
         println!();
     }

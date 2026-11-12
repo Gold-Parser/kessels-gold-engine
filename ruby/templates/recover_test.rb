@@ -40,7 +40,12 @@ CASES.each_with_index do |(source, sync, limit), index|
   puts "truncated: #{result.truncated ? 'true' : 'false'}"
   puts "tree: #{result.tree ? Tree.to_sexp(grammar, result.tree) : '(none)'}"
   message = Diagnostics.format_errors(grammar, result, text, 'input.txt')
-  puts "diagnostics:\n#{message}" if message
+  if message
+    puts "diagnostics:\n#{message}"
+    errors = Diagnostics.diagnose_all(grammar, result, 'input.txt')
+    puts "json:\n#{Diagnostics.render_json_list(errors)}"
+    puts "lsp:\n#{Diagnostics.render_lsp_list(errors)}"
+  end
   puts
 end
 

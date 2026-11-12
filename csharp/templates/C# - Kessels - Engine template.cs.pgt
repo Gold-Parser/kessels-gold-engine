@@ -15,7 +15,7 @@ Engine grammar.cs", saved as "<Name>Grammar.cs" next to this file.
 Save this output as "<Name>.cs" (it declares class <Name> with Main) and
 run the program with: <Name> [input-file]   (default: Example.input)
 Add --pretty for compiler-style error messages (the engine's diagnostics module,
-see docs/DIAGNOSTICS.md).
+see docs/DIAGNOSTICS.md), or --diagnostics=text|json|json-pretty|lsp to choose the renderer.
 ##END-NOTES
 ##ID-SEPARATOR '_'
 ##ID-SYMBOL-PREFIX 'Symbol'
@@ -155,9 +155,33 @@ internal static class %Name%
 
     private static int Main(string[] args)
     {
-        // Usage: <program> [--pretty] [input-file]. --pretty prints compiler-style error messages.
-        bool pretty = args.Contains("--pretty");
-        string fileName = args.FirstOrDefault(a => a != "--pretty") ?? "Example.input";
+        // Usage: <program> [--pretty | --diagnostics=text|json|json-pretty|lsp] [input-file]. --pretty is
+        // --diagnostics=text: compiler-style error messages; json and lsp print the structured Diagnostic.
+        string? style = null;
+        string? fileArg = null;
+        foreach (string arg in args)
+        {
+            if (arg == "--pretty")
+            {
+                style = "text";
+            }
+            else if (arg.StartsWith("--diagnostics=", StringComparison.Ordinal))
+            {
+                style = arg["--diagnostics=".Length..];
+            }
+            else
+            {
+                fileArg ??= arg;
+            }
+        }
+
+        if (style is not (null or "text" or "json" or "json-pretty" or "lsp"))
+        {
+            Console.WriteLine($"Unknown diagnostics style: {style}");
+            return 1;
+        }
+
+        string fileName = fileArg ?? "Example.input";
 
         // Load the input file into memory.
         Utf16Text text;
@@ -178,9 +202,16 @@ internal static class %Name%
         ParseResult result = new Parser(grammar).Parse(text, new ParserOptions(TrimReductions));
 
         // Show a message about the parser result.
-        if (pretty && result.Status != ParseStatus.Accept)
+        if (style is not null && result.Status != ParseStatus.Accept)
         {
-            Console.WriteLine(Diagnostics.FormatError(grammar, result, text, fileName));
+            Diagnostic diagnostic = Diagnostics.Diagnose(grammar, result, fileName)!;
+            Console.WriteLine(style switch
+            {
+                "json" => Diagnostics.RenderJson(diagnostic),
+                "json-pretty" => Diagnostics.RenderJson(diagnostic, true),
+                "lsp" => Diagnostics.RenderLsp(diagnostic),
+                _ => Diagnostics.RenderText(diagnostic, text),
+            });
             return 1;
         }
 

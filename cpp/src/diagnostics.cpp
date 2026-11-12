@@ -157,15 +157,20 @@ std::vector<int> exact_expected_symbols(const Grammar& grammar, const std::vecto
     return ordered;
 }
 
-std::optional<std::string> format_error(const Grammar& grammar, const ParseResult& result, const Utf16Text& text,
-                                        std::string_view source_name) {
+std::optional<Diagnostic> diagnose(const Grammar& grammar, const ParseResult& result, std::string_view source_name) {
     if (result.status == ParseStatus::Accept) return std::nullopt;
-    if (result.status == ParseStatus::MemoryError) return "error: out of memory";
+    Diagnostic d;
+    d.severity = "error";
+    d.source = std::string(source_name);
+    if (result.status == ParseStatus::MemoryError) {
+        d.code = "memory-error";
+        d.message = "out of memory";
+        return d;
+    }
     const Token* token = result.token.get();
     const bool has_data = token != nullptr && token->data.has_value();
     const std::string shown = has_data ? quote(*token->data) : std::string();
     const std::string found = has_data ? shown : "end of input";
-    std::string message;
     std::string label;
     switch (result.status) {
         case ParseStatus::SyntaxError: {
@@ -173,33 +178,214 @@ std::optional<std::string> format_error(const Grammar& grammar, const ParseResul
             const std::vector<int> expected = result.lalr_stack.empty()
                                                   ? expected_symbols(grammar, result.lalr_state)
                                                   : exact_expected_symbols(grammar, result.lalr_stack);
-            for (const int symbol : expected) names.push_back(symbol_name(grammar, symbol));
-            message = names.empty() ? "unexpected " + found : "expected " + list(names) + ", found " + found;
+            for (const int symbol : expected) {
+                names.push_back(symbol_name(grammar, symbol));
+                d.expected.push_back(utf16_to_utf8(grammar.symbols[static_cast<std::size_t>(symbol)].name));
+            }
+            d.message = names.empty() ? "unexpected " + found : "expected " + list(names) + ", found " + found;
             label = names.size() == 1 ? "expected " + names[0] + " here"
                     : has_data        ? "unexpected token"
                                       : "unexpected end of input";
+            d.code = "syntax-error";
             break;
         }
         case ParseStatus::LexicalError:
-            message = "unexpected character " + found;
+            d.message = "unexpected character " + found;
             label = "not recognised";
+            d.code = "lexical-error";
             break;
         case ParseStatus::TokenError:
-            message = "invalid token " + found;
+            d.message = "invalid token " + found;
             label = "invalid token";
+            d.code = "tokenizer-error";
             break;
         default:
-            message = "unterminated comment";
+            d.message = "unterminated comment";
             label = "comment starts here";
+            d.code = "comment-error";
             break;
     }
-    if (token == nullptr) return "error: " + message;
-    const std::size_t length = has_data ? token->data->size() : 0;
-    std::string out = "error: " + message;
-    for (const std::string& line : snippet(text.view(), token->line, token->column, length, label, source_name)) {
+    if (token == nullptr) return d;
+    d.label = label;
+    d.range = Range{{token->offset, token->line, token->column}, {token->end_offset, token->end_line, token->end_column}};
+    d.found = Found{utf16_to_utf8(grammar.symbols[static_cast<std::size_t>(token->symbol)].name),
+                    has_data ? std::optional<std::string>(utf16_to_utf8(*token->data)) : std::nullopt};
+    return d;
+}
+
+std::vector<Diagnostic> diagnose_all(const Grammar& grammar, const ParseResult& result, std::string_view source_name) {
+    std::vector<Diagnostic> out;
+    if (result.errors.empty()) {
+        if (auto d = diagnose(grammar, result, source_name)) out.push_back(std::move(*d));
+        return out;
+    }
+    for (const ParseResult& error : result.errors) {
+        if (auto d = diagnose(grammar, error, source_name)) out.push_back(std::move(*d));
+    }
+    return out;
+}
+
+std::string render_text(const Diagnostic& diagnostic, const Utf16Text& text) {
+    std::string out = diagnostic.severity + ": " + diagnostic.message;
+    if (!diagnostic.range) return out;
+    const Range& where = *diagnostic.range;
+    const long length = where.end.offset - where.start.offset;
+    for (const std::string& line :
+         snippet(text.view(), where.start.line, where.start.column, static_cast<std::size_t>(length < 0 ? 0 : length),
+                 diagnostic.label.value_or(std::string()), diagnostic.source)) {
         out += "\n" + line;
     }
     return out;
+}
+
+std::optional<std::string> format_error(const Grammar& grammar, const ParseResult& result, const Utf16Text& text,
+                                        std::string_view source_name) {
+    const std::optional<Diagnostic> diagnostic = diagnose(grammar, result, source_name);
+    if (!diagnostic) return std::nullopt;
+    return render_text(*diagnostic, text);
+}
+
+// ---- JSON and LSP: one writer, so the output is byte-identical in every language ----
+
+namespace {
+
+struct Json {
+    enum class Kind { Null, Int, Str, Arr, Obj } kind{Kind::Null};
+    long number{0};
+    std::string text;
+    std::vector<Json> items;                         // Arr
+    std::vector<std::pair<std::string, Json>> fields;  // Obj
+
+    static Json null() { return {}; }
+    static Json integer(long v) { Json j; j.kind = Kind::Int; j.number = v; return j; }
+    static Json str(std::string v) { Json j; j.kind = Kind::Str; j.text = std::move(v); return j; }
+    static Json opt(const std::optional<std::string>& v) { return v ? str(*v) : null(); }
+    static Json arr() { Json j; j.kind = Kind::Arr; return j; }
+    static Json obj() { Json j; j.kind = Kind::Obj; return j; }
+    Json& add(std::string key, Json value) { fields.emplace_back(std::move(key), std::move(value)); return *this; }
+};
+
+void escape(std::string& out, const std::string& text) {
+    out += '"';
+    for (const char ch : text) {
+        const auto c = static_cast<unsigned char>(ch);
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\t': out += "\\t"; break;
+            case '\n': out += "\\n"; break;
+            case '\f': out += "\\f"; break;
+            case '\r': out += "\\r"; break;
+            default:
+                if (c < 0x20) {
+                    char buffer[8];
+                    std::snprintf(buffer, sizeof buffer, "\\u%04x", c);
+                    out += buffer;
+                } else {
+                    out += ch;
+                }
+        }
+    }
+    out += '"';
+}
+
+void dump(std::string& out, const Json& value, bool pretty, int level) {
+    switch (value.kind) {
+        case Json::Kind::Null: out += "null"; return;
+        case Json::Kind::Int: out += std::to_string(value.number); return;
+        case Json::Kind::Str: escape(out, value.text); return;
+        default: break;
+    }
+    const bool is_obj = value.kind == Json::Kind::Obj;
+    const std::size_t count = is_obj ? value.fields.size() : value.items.size();
+    out += is_obj ? '{' : '[';
+    if (count == 0) {
+        out += is_obj ? '}' : ']';
+        return;
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        if (i > 0) out += ',';
+        if (pretty) out += "\n" + std::string(static_cast<std::size_t>(level + 1) * 2, ' ');
+        if (is_obj) {
+            escape(out, value.fields[i].first);
+            out += pretty ? ": " : ":";
+            dump(out, value.fields[i].second, pretty, level + 1);
+        } else {
+            dump(out, value.items[i], pretty, level + 1);
+        }
+    }
+    if (pretty) out += "\n" + std::string(static_cast<std::size_t>(level) * 2, ' ');
+    out += is_obj ? '}' : ']';
+}
+
+std::string to_string(const Json& value, bool pretty) {
+    std::string out;
+    dump(out, value, pretty, 0);
+    return out;
+}
+
+Json position_json(const Position& p) {
+    return Json::obj().add("offset", Json::integer(p.offset)).add("line", Json::integer(p.line)).add("column", Json::integer(p.column));
+}
+
+Json found_json(const std::optional<Found>& f) {
+    if (!f) return Json::null();
+    return Json::obj().add("symbol", Json::str(f->symbol)).add("text", Json::opt(f->text));
+}
+
+Json expected_json(const Diagnostic& d) {
+    Json list = Json::arr();
+    for (const std::string& name : d.expected) list.items.push_back(Json::str(name));
+    return list;
+}
+
+Json json_object(const Diagnostic& d) {
+    Json where = Json::null();
+    if (d.range) where = Json::obj().add("start", position_json(d.range->start)).add("end", position_json(d.range->end));
+    return Json::obj()
+        .add("severity", Json::str(d.severity)).add("code", Json::str(d.code)).add("message", Json::str(d.message))
+        .add("label", Json::opt(d.label)).add("source", Json::str(d.source)).add("range", std::move(where))
+        .add("found", found_json(d.found)).add("expected", expected_json(d));
+}
+
+Json lsp_position(long line, long character) {
+    return Json::obj().add("line", Json::integer(line)).add("character", Json::integer(character));
+}
+
+Json lsp_object(const Diagnostic& d, std::string_view tool) {
+    Json start = lsp_position(0, 0);
+    Json end = lsp_position(0, 0);
+    if (d.range) {
+        start = lsp_position(d.range->start.line - 1, d.range->start.column - 1);
+        end = lsp_position(d.range->end.line - 1, d.range->end.column - 1);
+    }
+    return Json::obj()
+        .add("range", Json::obj().add("start", std::move(start)).add("end", std::move(end)))
+        .add("severity", Json::integer(1)).add("code", Json::str(d.code)).add("source", Json::str(std::string(tool)))
+        .add("message", Json::str(d.message))
+        .add("data", Json::obj().add("file", Json::str(d.source)).add("label", Json::opt(d.label))
+                         .add("found", found_json(d.found)).add("expected", expected_json(d)));
+}
+
+}  // namespace
+
+std::string render_json(const Diagnostic& diagnostic, bool pretty) { return to_string(json_object(diagnostic), pretty); }
+
+std::string render_json_list(const std::vector<Diagnostic>& diagnostics, bool pretty) {
+    Json list = Json::arr();
+    for (const Diagnostic& d : diagnostics) list.items.push_back(json_object(d));
+    return to_string(list, pretty);
+}
+
+std::string render_lsp(const Diagnostic& diagnostic, bool pretty, std::string_view tool) {
+    return to_string(lsp_object(diagnostic, tool), pretty);
+}
+
+std::string render_lsp_list(const std::vector<Diagnostic>& diagnostics, bool pretty, std::string_view tool) {
+    Json list = Json::arr();
+    for (const Diagnostic& d : diagnostics) list.items.push_back(lsp_object(d, tool));
+    return to_string(list, pretty);
 }
 
 std::optional<std::string> format_errors(const Grammar& grammar, const ParseResult& result, const Utf16Text& text,

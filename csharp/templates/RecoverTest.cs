@@ -41,6 +41,9 @@ internal static class RecoverTest
             if (message is not null)
             {
                 Console.Write($"diagnostics:\n{message}\n");
+                var errors = Diagnostics.DiagnoseAll(grammar, result, "input.txt");
+                Console.Write($"json:\n{Diagnostics.RenderJsonList(errors)}\n");
+                Console.Write($"lsp:\n{Diagnostics.RenderLspList(errors)}\n");
             }
             Console.Write("\n");
         }

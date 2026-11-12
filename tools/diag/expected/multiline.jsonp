@@ -1,0 +1,28 @@
+{
+  "severity": "error",
+  "code": "syntax-error",
+  "message": "expected `Number`, `-` or `(`, found `)`",
+  "label": "unexpected token",
+  "source": "multiline.input",
+  "range": {
+    "start": {
+      "offset": 12,
+      "line": 3,
+      "column": 3
+    },
+    "end": {
+      "offset": 13,
+      "line": 3,
+      "column": 4
+    }
+  },
+  "found": {
+    "symbol": ")",
+    "text": ")"
+  },
+  "expected": [
+    "Number",
+    "-",
+    "("
+  ]
+}

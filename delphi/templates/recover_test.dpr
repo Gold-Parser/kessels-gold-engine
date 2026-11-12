@@ -55,6 +55,7 @@ var
   Text: TUtf16Text;
   Options: TParseOptions;
   Shown, Label_, Message: UnicodeString;
+  Errors: TDiagnosticArray;
   I: Integer;
 begin
   Grammar := CreateStmtsGrammar;
@@ -104,6 +105,11 @@ begin
         begin
           WriteLn('diagnostics:');
           WriteLn(string(Message));
+          Errors := DiagnoseAll(Grammar, Result_, 'input.txt');
+          WriteLn('json:');
+          WriteLn(string(RenderJsonList(Errors)));
+          WriteLn('lsp:');
+          WriteLn(string(RenderLspList(Errors)));
         end;
         WriteLn;
       finally

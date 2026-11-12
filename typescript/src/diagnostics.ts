@@ -58,33 +58,197 @@ export function formatErrors(grammar: Grammar, result: ParseResult, text: Utf16T
   return `${blocks.join('\n\n')}\n\n${summary}`;
 }
 
-/** Multi-line message for a failed parse, null when the parse was accepted. */
-export function formatError(grammar: Grammar, result: ParseResult, text: Utf16Text, sourceName = '<input>'): string | null {
+/** A line/column position; offset is a UTF-16 code-unit index, line and column are 1-based. */
+export interface Position {
+  readonly offset: number;
+  readonly line: number;
+  readonly column: number;
+}
+
+/** Half-open range of the offending token. */
+export interface Range {
+  readonly start: Position;
+  readonly end: Position;
+}
+
+/** The token that was found; text is null at the end of input. */
+export interface Found {
+  readonly symbol: string;
+  readonly text: string | null;
+}
+
+/**
+ * Structured error. range, found and label are null without a token; expected holds terminal names (EOF is "EOF")
+ * and is empty unless the error is a syntax error.
+ */
+export interface Diagnostic {
+  readonly severity: 'error';
+  readonly code: 'syntax-error' | 'lexical-error' | 'tokenizer-error' | 'comment-error' | 'memory-error';
+  readonly message: string;
+  readonly label: string | null;
+  readonly source: string;
+  readonly range: Range | null;
+  readonly found: Found | null;
+  readonly expected: readonly string[];
+}
+
+/** UTF-16 units as a string with lone surrogates replaced by U+FFFD. */
+function unitsToString(units: Uint16Array): string {
+  let out = '';
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u >= 0xd800 && u <= 0xdbff && i + 1 < units.length && units[i + 1] >= 0xdc00 && units[i + 1] <= 0xdfff) {
+      out += String.fromCharCode(u, units[++i]);
+    } else {
+      out += u >= 0xd800 && u <= 0xdfff ? '\ufffd' : String.fromCharCode(u);
+    }
+  }
+  return out;
+}
+
+/** Data step of formatError: a Diagnostic for a failed parse, null when it was accepted. Needs no source text. */
+export function diagnose(grammar: Grammar, result: ParseResult, sourceName = '<input>'): Diagnostic | null {
   const { status, token } = result;
   if (status === ParseStatus.Accept) return null;
-  if (status === ParseStatus.MemoryError) return 'error: out of memory';
+  if (status === ParseStatus.MemoryError) {
+    return { severity: 'error', code: 'memory-error', message: 'out of memory', label: null, source: sourceName,
+      range: null, found: null, expected: [] };
+  }
   const data = token?.data ?? null;
   const shown = data !== null ? quote(data) : null;
   let message: string;
   let label: string;
+  let code: Diagnostic['code'];
+  let expectedNames: string[] = [];
   if (status === ParseStatus.SyntaxError) {
     const found = shown ?? 'end of input';
     const expected = result.lalrStack.length > 0
       ? exactExpectedSymbols(grammar, result.lalrStack)
       : expectedSymbols(grammar, result.lalrState);
     const names = expected.map((s) => symbolName(grammar, s));
+    expectedNames = expected.map((s) => grammar.symbols[s].name);
     message = names.length === 0 ? `unexpected ${found}` : `expected ${list(names)}, found ${found}`;
     label = names.length === 1 ? `expected ${names[0]} here` : shown !== null ? 'unexpected token' : 'unexpected end of input';
+    code = 'syntax-error';
   } else if (status === ParseStatus.LexicalError) {
-    [message, label] = [`unexpected character ${shown ?? 'end of input'}`, 'not recognised'];
+    [message, label, code] = [`unexpected character ${shown ?? 'end of input'}`, 'not recognised', 'lexical-error'];
   } else if (status === ParseStatus.TokenError) {
-    [message, label] = [`invalid token ${shown ?? 'end of input'}`, 'invalid token'];
+    [message, label, code] = [`invalid token ${shown ?? 'end of input'}`, 'invalid token', 'tokenizer-error'];
   } else {
-    [message, label] = ['unterminated comment', 'comment starts here'];
+    [message, label, code] = ['unterminated comment', 'comment starts here', 'comment-error'];
   }
-  if (token === null || token === undefined) return `error: ${message}`;
-  const length = data !== null ? data.length : 0;
-  return [`error: ${message}`, ...snippet(text, token.line, token.column, length, label, sourceName)].join('\n');
+  if (token === null || token === undefined) {
+    return { severity: 'error', code, message, label: null, source: sourceName, range: null, found: null, expected: expectedNames };
+  }
+  return {
+    severity: 'error', code, message, label, source: sourceName,
+    range: {
+      start: { offset: token.offset, line: token.line, column: token.column },
+      end: { offset: token.endOffset, line: token.endLine, column: token.endColumn },
+    },
+    found: { symbol: grammar.symbols[token.symbol].name, text: data === null ? null : unitsToString(data) },
+    expected: expectedNames,
+  };
+}
+
+/** Every error of a parse: the recovered errors in input order, or the single error, or [] for an accepted parse. */
+export function diagnoseAll(grammar: Grammar, result: ParseResult, sourceName = '<input>'): Diagnostic[] {
+  const results = result.errors.length > 0 ? result.errors : [result];
+  return results.map((r) => diagnose(grammar, r, sourceName)).filter((d): d is Diagnostic => d !== null);
+}
+
+/** Render step: the compiler-style message of a diagnostic; `text` is the parsed input. */
+export function renderText(diagnostic: Diagnostic, text: Utf16Text): string {
+  const head = `${diagnostic.severity}: ${diagnostic.message}`;
+  const where = diagnostic.range;
+  if (where === null) return head;
+  const length = where.end.offset - where.start.offset;
+  return [head, ...snippet(text, where.start.line, where.start.column, length, diagnostic.label ?? '', diagnostic.source)].join('\n');
+}
+
+/** Multi-line message for a failed parse, null when the parse was accepted: renderText(diagnose(...), text). */
+export function formatError(grammar: Grammar, result: ParseResult, text: Utf16Text, sourceName = '<input>'): string | null {
+  const diagnostic = diagnose(grammar, result, sourceName);
+  return diagnostic === null ? null : renderText(diagnostic, text);
+}
+
+// ---- JSON and LSP: one writer, so the output is byte-identical in every language ----
+
+type JsonValue = null | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+function escape(text: string): string {
+  let out = '"';
+  for (const c of text) {
+    const code = c.codePointAt(0) as number;
+    if (c === '"') out += '\\"';
+    else if (c === '\\') out += '\\\\';
+    else if (code === 8) out += '\\b';
+    else if (code === 9) out += '\\t';
+    else if (code === 10) out += '\\n';
+    else if (code === 12) out += '\\f';
+    else if (code === 13) out += '\\r';
+    else if (code < 0x20) out += `\\u${code.toString(16).padStart(4, '0')}`;
+    else out += c;
+  }
+  return `${out}"`;
+}
+
+function dump(value: JsonValue, pretty: boolean, level = 0): string {
+  if (value === null) return 'null';
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'string') return escape(value);
+  const isList = Array.isArray(value);
+  const items = isList
+    ? (value as JsonValue[]).map((v) => dump(v, pretty, level + 1))
+    : Object.entries(value as { [key: string]: JsonValue }).map(([k, v]) => `${escape(k)}:${pretty ? ' ' : ''}${dump(v, pretty, level + 1)}`);
+  if (items.length === 0) return isList ? '[]' : '{}';
+  const [open, close] = isList ? ['[', ']'] : ['{', '}'];
+  if (!pretty) return `${open}${items.join(',')}${close}`;
+  const inner = '  '.repeat(level + 1);
+  return `${open}\n${items.map((i) => inner + i).join(',\n')}\n${'  '.repeat(level)}${close}`;
+}
+
+const positionObject = (p: Position): JsonValue => ({ offset: p.offset, line: p.line, column: p.column });
+const foundObject = (f: Found | null): JsonValue => (f === null ? null : { symbol: f.symbol, text: f.text });
+
+function jsonObject(d: Diagnostic): JsonValue {
+  const range = d.range === null ? null : { start: positionObject(d.range.start), end: positionObject(d.range.end) };
+  return { severity: d.severity, code: d.code, message: d.message, label: d.label, source: d.source,
+    range, found: foundObject(d.found), expected: [...d.expected] };
+}
+
+function lspObject(d: Diagnostic, tool: string): JsonValue {
+  let start: JsonValue;
+  let end: JsonValue;
+  if (d.range === null) {
+    start = { line: 0, character: 0 };
+    end = { line: 0, character: 0 };
+  } else {
+    start = { line: d.range.start.line - 1, character: d.range.start.column - 1 };
+    end = { line: d.range.end.line - 1, character: d.range.end.column - 1 };
+  }
+  return { range: { start, end }, severity: 1, code: d.code, source: tool, message: d.message,
+    data: { file: d.source, label: d.label, found: foundObject(d.found), expected: [...d.expected] } };
+}
+
+/** One diagnostic as a JSON object: severity code message label source range found expected. */
+export function renderJson(diagnostic: Diagnostic, pretty = false): string {
+  return dump(jsonObject(diagnostic), pretty);
+}
+
+/** A JSON array of renderJson objects (`[]` for none). */
+export function renderJsonList(diagnostics: readonly Diagnostic[], pretty = false): string {
+  return dump(diagnostics.map(jsonObject), pretty);
+}
+
+/** One diagnostic as a Language Server Protocol Diagnostic object (0-based range, severity 1 = Error). */
+export function renderLsp(diagnostic: Diagnostic, pretty = false, tool = 'kessels-gold'): string {
+  return dump(lspObject(diagnostic, tool), pretty);
+}
+
+/** The `diagnostics` array of textDocument/publishDiagnostics. */
+export function renderLspList(diagnostics: readonly Diagnostic[], pretty = false, tool = 'kessels-gold'): string {
+  return dump(diagnostics.map((d) => lspObject(d, tool)), pretty);
 }
 
 function symbolName(grammar: Grammar, symbol: number): string {

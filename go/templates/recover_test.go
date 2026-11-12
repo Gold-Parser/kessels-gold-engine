@@ -53,6 +53,11 @@ func main() {
 		if message := g.FormatErrors(grammar, result, text, "input.txt"); message != "" {
 			fmt.Println("diagnostics:")
 			fmt.Println(message)
+			errors := g.DiagnoseAll(grammar, result, "input.txt")
+			fmt.Println("json:")
+			fmt.Println(g.RenderJSONList(errors, false))
+			fmt.Println("lsp:")
+			fmt.Println(g.RenderLSPList(errors, false, "kessels-gold"))
 		}
 		fmt.Println()
 	}

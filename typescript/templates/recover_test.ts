@@ -1,6 +1,6 @@
 // Error-recovery test: parses fixed inputs with the Stmts grammar and prints what was found (run by run_test.sh).
 // The output is compared with tools/pgt/recover_expected.txt, which every language reproduces.
-import { ParseStatus, Parser, Utf16Text, formatErrors } from 'kessels-gold-engine';
+import { ParseStatus, Parser, Utf16Text, diagnoseAll, formatErrors, renderJsonList, renderLspList } from 'kessels-gold-engine';
 import * as tree from 'kessels-gold-engine/tree';
 import { createStmtsGrammar } from './StmtsGrammar.js';
 
@@ -36,6 +36,11 @@ CASES.forEach(([source, sync, limit], index) => {
   if (message !== null) {
     console.log('diagnostics:');
     console.log(message);
+    const errors = diagnoseAll(grammar, result, 'input.txt');
+    console.log('json:');
+    console.log(renderJsonList(errors));
+    console.log('lsp:');
+    console.log(renderLspList(errors));
   }
   console.log();
 });

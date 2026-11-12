@@ -1,6 +1,6 @@
 """Error-recovery test: parses fixed inputs with the Stmts grammar and prints what was found (see run_test.sh).
 The output is compared with tools/pgt/recover_expected.txt, which every language reproduces."""
-from gold_engine import Parser, ParserOptions, Utf16Text, format_errors, tree
+from gold_engine import Parser, ParserOptions, Utf16Text, diagnose_all, format_errors, render_json_list, render_lsp_list, tree
 
 from Stmts_grammar import create_Stmts_grammar
 
@@ -36,6 +36,11 @@ for number, (source, sync, limit) in enumerate(CASES, 1):
     if message is not None:
         print("diagnostics:")
         print(message)
+        errors = diagnose_all(grammar, result, "input.txt")
+        print("json:")
+        print(render_json_list(errors))
+        print("lsp:")
+        print(render_lsp_list(errors))
     print()
 
 try:

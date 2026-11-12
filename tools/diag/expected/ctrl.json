@@ -1,0 +1,1 @@
+{"severity":"error","code":"lexical-error","message":"unexpected character `[0001]`","label":"not recognised","source":"ctrl.input","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":"Error","text":"\u0001"},"expected":[]}

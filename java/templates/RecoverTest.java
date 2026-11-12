@@ -1,5 +1,6 @@
 // Error-recovery test: parses fixed inputs with the Stmts grammar and prints what was found (run by run_test.sh).
 // The output is compared with tools/pgt/recover_expected.txt, which every language reproduces.
+import com.kessels.gold.engine.Diagnostic;
 import com.kessels.gold.engine.Diagnostics;
 import com.kessels.gold.engine.Grammar;
 import com.kessels.gold.engine.ParseResult;
@@ -53,6 +54,11 @@ public final class RecoverTest {
             if (message != null) {
                 System.out.println("diagnostics:");
                 System.out.println(message);
+                List<Diagnostic> errors = Diagnostics.diagnoseAll(grammar, result, "input.txt");
+                System.out.println("json:");
+                System.out.println(Diagnostics.renderJsonList(errors, false));
+                System.out.println("lsp:");
+                System.out.println(Diagnostics.renderLspList(errors, false));
             }
             System.out.println();
         }

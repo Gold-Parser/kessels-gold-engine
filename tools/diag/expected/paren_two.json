@@ -1,0 +1,1 @@
+{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*`, `/` or `)`, found `3`","label":"unexpected token","source":"paren_two.input","range":{"start":{"offset":7,"line":1,"column":8},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"Number","text":"3"},"expected":["+","-","*","/",")"]}

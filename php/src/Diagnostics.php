@@ -110,48 +110,251 @@ final class Diagnostics
         return implode("\n\n", $blocks) . "\n\n" . $summary;
     }
 
-    /** Multi-line message for a failed parse, null when the parse was accepted. */
-    public static function formatError(Grammar $grammar, ParseResult $result, Utf16Text $text, string $sourceName = '<input>'): ?string
+    /**
+     * Data step of formatError(): a Diagnostic for a failed parse, null when it was accepted. Needs no source text.
+     */
+    public static function diagnose(Grammar $grammar, ParseResult $result, string $sourceName = '<input>'): ?Diagnostic
     {
         $status = $result->status;
         if ($status === ParseStatus::Accept) {
             return null;
         }
         if ($status === ParseStatus::MemoryError) {
-            return 'error: out of memory';
+            return new Diagnostic('error', 'memory-error', 'out of memory', null, $sourceName, null, null, []);
         }
         $token = $result->token;
         $data = $token?->data;
         $shown = $data !== null ? self::quote($data) : null;
+        $expectedNames = [];
         switch ($status) {
             case ParseStatus::SyntaxError:
                 $found = $shown ?? 'end of input';
-                $names = array_map(
-                    static fn (int $s): string => self::symbolName($grammar, $s),
-                    $result->lalrStack !== []
-                        ? self::exactExpectedSymbols($grammar, $result->lalrStack)
-                        : self::expectedSymbols($grammar, $result->lalrState),
-                );
+                $expected = $result->lalrStack !== []
+                    ? self::exactExpectedSymbols($grammar, $result->lalrStack)
+                    : self::expectedSymbols($grammar, $result->lalrState);
+                $names = array_map(static fn (int $s): string => self::symbolName($grammar, $s), $expected);
+                $expectedNames = array_map(static fn (int $s): string => $grammar->symbols[$s]->name, $expected);
                 $message = $names === [] ? "unexpected $found" : 'expected ' . self::list($names) . ", found $found";
                 $label = count($names) === 1
                     ? "expected {$names[0]} here"
                     : ($shown !== null ? 'unexpected token' : 'unexpected end of input');
+                $code = 'syntax-error';
                 break;
             case ParseStatus::LexicalError:
-                [$message, $label] = ['unexpected character ' . ($shown ?? 'end of input'), 'not recognised'];
+                [$message, $label, $code] = ['unexpected character ' . ($shown ?? 'end of input'), 'not recognised', 'lexical-error'];
                 break;
             case ParseStatus::TokenError:
-                [$message, $label] = ['invalid token ' . ($shown ?? 'end of input'), 'invalid token'];
+                [$message, $label, $code] = ['invalid token ' . ($shown ?? 'end of input'), 'invalid token', 'tokenizer-error'];
                 break;
             default: // CommentError
-                [$message, $label] = ['unterminated comment', 'comment starts here'];
+                [$message, $label, $code] = ['unterminated comment', 'comment starts here', 'comment-error'];
         }
         if ($token === null) {
-            return "error: $message";
+            return new Diagnostic('error', $code, $message, null, $sourceName, null, null, $expectedNames);
         }
-        $length = $data !== null ? $data->length : 0;
+        $where = new Range(
+            new Position($token->offset, $token->line, $token->column),
+            new Position($token->endOffset, $token->endLine, $token->endColumn),
+        );
+        $text = $data !== null ? self::unitsToString($data) : null;
 
-        return implode("\n", ["error: $message", ...self::snippet($text, $token->line, $token->column, $length, $label, $sourceName)]);
+        return new Diagnostic(
+            'error',
+            $code,
+            $message,
+            $label,
+            $sourceName,
+            $where,
+            new Found($grammar->symbols[$token->symbol]->name, $text),
+            $expectedNames,
+        );
+    }
+
+    /**
+     * Every error of a parse: the recovered errors in input order, or the single error, or [] for an accepted parse.
+     *
+     * @return list<Diagnostic>
+     */
+    public static function diagnoseAll(Grammar $grammar, ParseResult $result, string $sourceName = '<input>'): array
+    {
+        $out = [];
+        foreach ($result->errors === [] ? [$result] : $result->errors as $r) {
+            $d = self::diagnose($grammar, $r, $sourceName);
+            if ($d !== null) {
+                $out[] = $d;
+            }
+        }
+
+        return $out;
+    }
+
+    /** Render step: the compiler-style message of a diagnostic; $text is the parsed input. */
+    public static function renderText(Diagnostic $diagnostic, Utf16Text $text): string
+    {
+        $head = "{$diagnostic->severity}: {$diagnostic->message}";
+        $where = $diagnostic->range;
+        if ($where === null) {
+            return $head;
+        }
+        $length = $where->end->offset - $where->start->offset;
+
+        return implode("\n", [$head, ...self::snippet(
+            $text,
+            $where->start->line,
+            $where->start->column,
+            $length,
+            $diagnostic->label ?? '',
+            $diagnostic->source,
+        )]);
+    }
+
+    /** Multi-line message for a failed parse, null when the parse was accepted: renderText(diagnose(...), $text). */
+    public static function formatError(Grammar $grammar, ParseResult $result, Utf16Text $text, string $sourceName = '<input>'): ?string
+    {
+        $diagnostic = self::diagnose($grammar, $result, $sourceName);
+
+        return $diagnostic === null ? null : self::renderText($diagnostic, $text);
+    }
+
+    /** UTF-8 text of UTF-16 units; a lone surrogate becomes U+FFFD. */
+    private static function unitsToString(Utf16Slice $data): string
+    {
+        $out = '';
+        $n = $data->length;
+        for ($i = 0; $i < $n; $i++) {
+            $u = $data->at($i);
+            if ($u >= 0xD800 && $u <= 0xDBFF && $i + 1 < $n && ($lo = $data->at($i + 1)) >= 0xDC00 && $lo <= 0xDFFF) {
+                $u = 0x10000 + (($u - 0xD800) << 10) + ($lo - 0xDC00);
+                $i++;
+            } elseif ($u >= 0xD800 && $u <= 0xDFFF) {
+                $u = 0xFFFD;
+            }
+            $out .= mb_chr($u, 'UTF-8');
+        }
+
+        return $out;
+    }
+
+    // ---- JSON and LSP: one writer, so the output is byte-identical in every language ----
+
+    private static function escape(string $text): string
+    {
+        $out = '"';
+        $n = strlen($text);
+        for ($i = 0; $i < $n; $i++) {
+            $c = $text[$i];
+            $o = ord($c);
+            $out .= match (true) {
+                $c === '"' => '\\"',
+                $c === '\\' => '\\\\',
+                $o === 8 => '\\b',
+                $o === 9 => '\\t',
+                $o === 10 => '\\n',
+                $o === 12 => '\\f',
+                $o === 13 => '\\r',
+                $o < 0x20 => sprintf('\\u%04x', $o),
+                default => $c,
+            };
+        }
+
+        return $out . '"';
+    }
+
+    /** Values: null, int, string, list (array_is_list) and associative array (insertion-ordered). */
+    private static function dump(mixed $value, bool $pretty, int $level = 0): string
+    {
+        if ($value === null) {
+            return 'null';
+        }
+        if (is_int($value)) {
+            return (string) $value;
+        }
+        if (is_string($value)) {
+            return self::escape($value);
+        }
+        $isList = array_is_list($value);
+        if ($value === []) {
+            return '[]';
+        }
+        $items = [];
+        foreach ($value as $k => $v) {
+            $item = self::dump($v, $pretty, $level + 1);
+            $items[] = $isList ? $item : self::escape((string) $k) . ':' . ($pretty ? ' ' : '') . $item;
+        }
+        [$open, $close] = $isList ? ['[', ']'] : ['{', '}'];
+        if (!$pretty) {
+            return $open . implode(',', $items) . $close;
+        }
+        $inner = str_repeat('  ', $level + 1);
+
+        return $open . "\n" . $inner . implode(",\n" . $inner, $items) . "\n" . str_repeat('  ', $level) . $close;
+    }
+
+    /** @return array<string, int> */
+    private static function positionArray(Position $p): array
+    {
+        return ['offset' => $p->offset, 'line' => $p->line, 'column' => $p->column];
+    }
+
+    /** @return ?array<string, ?string> */
+    private static function foundArray(?Found $f): ?array
+    {
+        return $f === null ? null : ['symbol' => $f->symbol, 'text' => $f->text];
+    }
+
+    /** @return array<string, mixed> */
+    private static function jsonObject(Diagnostic $d): array
+    {
+        $where = $d->range === null ? null
+            : ['start' => self::positionArray($d->range->start), 'end' => self::positionArray($d->range->end)];
+
+        return [
+            'severity' => $d->severity, 'code' => $d->code, 'message' => $d->message, 'label' => $d->label,
+            'source' => $d->source, 'range' => $where, 'found' => self::foundArray($d->found),
+            'expected' => array_values($d->expected),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function lspObject(Diagnostic $d, string $tool): array
+    {
+        if ($d->range === null) {
+            $start = $end = ['line' => 0, 'character' => 0];
+        } else {
+            $start = ['line' => $d->range->start->line - 1, 'character' => $d->range->start->column - 1];
+            $end = ['line' => $d->range->end->line - 1, 'character' => $d->range->end->column - 1];
+        }
+
+        return [
+            'range' => ['start' => $start, 'end' => $end], 'severity' => 1, 'code' => $d->code, 'source' => $tool,
+            'message' => $d->message,
+            'data' => ['file' => $d->source, 'label' => $d->label, 'found' => self::foundArray($d->found),
+                'expected' => array_values($d->expected)],
+        ];
+    }
+
+    /** One diagnostic as a JSON object: severity code message label source range found expected. */
+    public static function renderJson(Diagnostic $diagnostic, bool $pretty = false): string
+    {
+        return self::dump(self::jsonObject($diagnostic), $pretty);
+    }
+
+    /** @param list<Diagnostic> $diagnostics */
+    public static function renderJsonList(array $diagnostics, bool $pretty = false): string
+    {
+        return self::dump(array_map(self::jsonObject(...), $diagnostics), $pretty);
+    }
+
+    /** One diagnostic as a Language Server Protocol Diagnostic object (0-based range, severity 1 = Error). */
+    public static function renderLsp(Diagnostic $diagnostic, bool $pretty = false, string $tool = 'kessels-gold'): string
+    {
+        return self::dump(self::lspObject($diagnostic, $tool), $pretty);
+    }
+
+    /** @param list<Diagnostic> $diagnostics */
+    public static function renderLspList(array $diagnostics, bool $pretty = false, string $tool = 'kessels-gold'): string
+    {
+        return self::dump(array_map(static fn (Diagnostic $d): array => self::lspObject($d, $tool), $diagnostics), $pretty);
     }
 
     private static function symbolName(Grammar $grammar, int $symbol): string

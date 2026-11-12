@@ -67,20 +67,22 @@ public final class Diagnostics {
                 .mapToInt(Integer::intValue).toArray();
     }
 
-    /** Multi-line message for a failed parse, {@code null} when the parse was accepted. */
-    public static String formatError(Grammar grammar, ParseResult result, Utf16Text text, String sourceName) {
+    /** Data step of {@link #formatError}: a {@link Diagnostic} for a failed parse, {@code null} when it was accepted. */
+    public static Diagnostic diagnose(Grammar grammar, ParseResult result, String sourceName) {
         ParseStatus status = result.status();
         if (status == ParseStatus.ACCEPT) {
             return null;
         }
         if (status == ParseStatus.MEMORY_ERROR) {
-            return "error: out of memory";
+            return new Diagnostic("error", "memory-error", "out of memory", null, sourceName, null, null, List.of());
         }
         Token token = result.token();
         CharSequence data = token == null ? null : token.data();
         String shown = data == null ? null : quote(data);
         String message;
         String label;
+        String code;
+        List<String> expectedNames = new ArrayList<>();
         switch (status) {
             case SYNTAX_ERROR -> {
                 String found = shown != null ? shown : "end of input";
@@ -90,31 +92,228 @@ public final class Diagnostics {
                         : expectedSymbols(grammar, result.lalrState());
                 for (int symbol : expected) {
                     names.add(symbolName(grammar, symbol));
+                    expectedNames.add(grammar.nameOf(symbol));
                 }
                 message = names.isEmpty() ? "unexpected " + found : "expected " + list(names) + ", found " + found;
                 label = names.size() == 1 ? "expected " + names.get(0) + " here"
                         : shown != null ? "unexpected token" : "unexpected end of input";
+                code = "syntax-error";
             }
             case LEXICAL_ERROR -> {
                 message = "unexpected character " + (shown != null ? shown : "end of input");
                 label = "not recognised";
+                code = "lexical-error";
             }
             case TOKEN_ERROR -> {
                 message = "invalid token " + (shown != null ? shown : "end of input");
                 label = "invalid token";
+                code = "tokenizer-error";
             }
             default -> {
                 message = "unterminated comment";
                 label = "comment starts here";
+                code = "comment-error";
             }
         }
         if (token == null) {
-            return "error: " + message;
+            return new Diagnostic("error", code, message, null, sourceName, null, null, expectedNames);
+        }
+        Diagnostic.Range where = new Diagnostic.Range(
+                new Diagnostic.Position(token.offset(), token.line(), token.column()),
+                new Diagnostic.Position(token.endOffset(), token.endLine(), token.endColumn()));
+        String text = data == null ? null : wellFormed(data);
+        return new Diagnostic("error", code, message, label, sourceName, where,
+                new Diagnostic.Found(grammar.nameOf(token.symbol()), text), expectedNames);
+    }
+
+    /** Every error of a parse: the recovered errors in input order, or the single error, or an empty list. */
+    public static List<Diagnostic> diagnoseAll(Grammar grammar, ParseResult result, String sourceName) {
+        List<ParseResult> results = result.errors().isEmpty() ? List.of(result) : result.errors();
+        List<Diagnostic> out = new ArrayList<>();
+        for (ParseResult r : results) {
+            Diagnostic d = diagnose(grammar, r, sourceName);
+            if (d != null) {
+                out.add(d);
+            }
+        }
+        return out;
+    }
+
+    /** Render step: the compiler-style message of a diagnostic; {@code text} is the parsed input. */
+    public static String renderText(Diagnostic diagnostic, Utf16Text text) {
+        String head = diagnostic.severity() + ": " + diagnostic.message();
+        Diagnostic.Range where = diagnostic.range();
+        if (where == null) {
+            return head;
         }
         List<String> lines = new ArrayList<>();
-        lines.add("error: " + message);
-        lines.addAll(snippet(text, token.line(), token.column(), data == null ? 0 : data.length(), label, sourceName));
+        lines.add(head);
+        lines.addAll(snippet(text, where.start().line(), where.start().column(), where.end().offset() - where.start().offset(),
+                diagnostic.label() == null ? "" : diagnostic.label(), diagnostic.source()));
         return String.join("\n", lines);
+    }
+
+    /** Multi-line message for a failed parse, {@code null} when the parse was accepted: render(diagnose(...)). */
+    public static String formatError(Grammar grammar, ParseResult result, Utf16Text text, String sourceName) {
+        Diagnostic diagnostic = diagnose(grammar, result, sourceName);
+        return diagnostic == null ? null : renderText(diagnostic, text);
+    }
+
+    /** The units as a String, a lone surrogate replaced by U+FFFD. */
+    private static String wellFormed(CharSequence data) {
+        StringBuilder out = new StringBuilder();
+        int n = data.length();
+        for (int i = 0; i < n; i++) {
+            char u = data.charAt(i);
+            if (Character.isHighSurrogate(u) && i + 1 < n && Character.isLowSurrogate(data.charAt(i + 1))) {
+                out.append(u).append(data.charAt(++i));
+            } else {
+                out.append(Character.isSurrogate(u) ? '\uFFFD' : u);
+            }
+        }
+        return out.toString();
+    }
+
+    // ---- JSON and LSP: one writer, so the output is byte-identical in every language ----
+
+    private static void escape(StringBuilder out, String text) {
+        out.append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\b' -> out.append("\\b");
+                case '\t' -> out.append("\\t");
+                case '\n' -> out.append("\\n");
+                case '\f' -> out.append("\\f");
+                case '\r' -> out.append("\\r");
+                default -> {
+                    if (c < 0x20) {
+                        out.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        out.append(c);
+                    }
+                }
+            }
+        }
+        out.append('"');
+    }
+
+    /** Values: null, Integer, String, List and Map (iteration-ordered). */
+    private static void dump(StringBuilder out, Object value, boolean pretty, int level) {
+        if (value == null) {
+            out.append("null");
+        } else if (value instanceof Integer number) {
+            out.append(number.intValue());
+        } else if (value instanceof String string) {
+            escape(out, string);
+        } else {
+            boolean isList = value instanceof List<?>;
+            List<?> items = isList ? (List<?>) value : new ArrayList<>(((java.util.Map<?, ?>) value).entrySet());
+            out.append(isList ? '[' : '{');
+            if (items.isEmpty()) {
+                out.append(isList ? ']' : '}');
+                return;
+            }
+            boolean first = true;
+            for (Object item : items) {
+                if (!first) {
+                    out.append(',');
+                }
+                first = false;
+                if (pretty) {
+                    out.append('\n').append("  ".repeat(level + 1));
+                }
+                if (isList) {
+                    dump(out, item, pretty, level + 1);
+                } else {
+                    java.util.Map.Entry<?, ?> entry = (java.util.Map.Entry<?, ?>) item;
+                    escape(out, (String) entry.getKey());
+                    out.append(pretty ? ": " : ":");
+                    dump(out, entry.getValue(), pretty, level + 1);
+                }
+            }
+            if (pretty) {
+                out.append('\n').append("  ".repeat(level));
+            }
+            out.append(isList ? ']' : '}');
+        }
+    }
+
+    private static String dump(Object value, boolean pretty) {
+        StringBuilder out = new StringBuilder();
+        dump(out, value, pretty, 0);
+        return out.toString();
+    }
+
+    private static java.util.Map<String, Object> map(Object... keysAndValues) {
+        java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < keysAndValues.length; i += 2) {
+            map.put((String) keysAndValues[i], keysAndValues[i + 1]);
+        }
+        return map;
+    }
+
+    private static Object positionObject(Diagnostic.Position p) {
+        return map("offset", p.offset(), "line", p.line(), "column", p.column());
+    }
+
+    private static Object foundObject(Diagnostic.Found f) {
+        return f == null ? null : map("symbol", f.symbol(), "text", f.text());
+    }
+
+    private static Object jsonObject(Diagnostic d) {
+        Object range = d.range() == null ? null
+                : map("start", positionObject(d.range().start()), "end", positionObject(d.range().end()));
+        return map("severity", d.severity(), "code", d.code(), "message", d.message(), "label", d.label(),
+                "source", d.source(), "range", range, "found", foundObject(d.found()), "expected", d.expected());
+    }
+
+    private static Object lspObject(Diagnostic d, String tool) {
+        Object start;
+        Object end;
+        if (d.range() == null) {
+            start = map("line", 0, "character", 0);
+            end = map("line", 0, "character", 0);
+        } else {
+            start = map("line", d.range().start().line() - 1, "character", d.range().start().column() - 1);
+            end = map("line", d.range().end().line() - 1, "character", d.range().end().column() - 1);
+        }
+        return map("range", map("start", start, "end", end), "severity", 1, "code", d.code(), "source", tool,
+                "message", d.message(),
+                "data", map("file", d.source(), "label", d.label(), "found", foundObject(d.found()),
+                        "expected", d.expected()));
+    }
+
+    /** One diagnostic as a JSON object: severity code message label source range found expected. */
+    public static String renderJson(Diagnostic diagnostic, boolean pretty) {
+        return dump(jsonObject(diagnostic), pretty);
+    }
+
+    /** A JSON array of {@link #renderJson} objects ({@code []} for none). */
+    public static String renderJsonList(List<Diagnostic> diagnostics, boolean pretty) {
+        return dump(diagnostics.stream().map(Diagnostics::jsonObject).toList(), pretty);
+    }
+
+    /** One diagnostic as a Language Server Protocol Diagnostic object (0-based range, severity 1 = Error). */
+    public static String renderLsp(Diagnostic diagnostic, boolean pretty, String tool) {
+        return dump(lspObject(diagnostic, tool), pretty);
+    }
+
+    /** One diagnostic as an LSP Diagnostic object with source "kessels-gold". */
+    public static String renderLsp(Diagnostic diagnostic, boolean pretty) {
+        return renderLsp(diagnostic, pretty, "kessels-gold");
+    }
+
+    /** The {@code diagnostics} array of textDocument/publishDiagnostics. */
+    public static String renderLspList(List<Diagnostic> diagnostics, boolean pretty, String tool) {
+        return dump(diagnostics.stream().map(d -> lspObject(d, tool)).toList(), pretty);
+    }
+
+    /** {@link #renderLspList} with source "kessels-gold". */
+    public static String renderLspList(List<Diagnostic> diagnostics, boolean pretty) {
+        return renderLspList(diagnostics, pretty, "kessels-gold");
     }
 
     /**

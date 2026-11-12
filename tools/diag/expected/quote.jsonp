@@ -1,0 +1,24 @@
+{
+  "severity": "error",
+  "code": "lexical-error",
+  "message": "unexpected character `\"`",
+  "label": "not recognised",
+  "source": "quote.input",
+  "range": {
+    "start": {
+      "offset": 4,
+      "line": 1,
+      "column": 5
+    },
+    "end": {
+      "offset": 5,
+      "line": 1,
+      "column": 6
+    }
+  },
+  "found": {
+    "symbol": "Error",
+    "text": "\""
+  },
+  "expected": []
+}

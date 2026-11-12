@@ -1,0 +1,1 @@
+{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":6}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*`, `/` or `)`, found end of input","data":{"file":"paren_eof.input","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["+","-","*","/",")"]}}

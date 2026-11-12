@@ -1,0 +1,1 @@
+{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":0}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number`, `-` or `(`, found end of input","data":{"file":"newline_eof.input","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["Number","-","("]}}

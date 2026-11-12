@@ -38,20 +38,128 @@ module GoldEngine
       (terminals + eof).select { |s| LalrMachine.accepts?(grammar, lalr_stack, s) }
     end
 
-    # Multi-line message for a failed parse, nil when the parse was accepted.
-    def format_error(grammar, result, text, source_name = '<input>')
+    Position = Struct.new(:offset, :line, :column)
+    Range = Struct.new(:start, :end)
+    Found = Struct.new(:symbol, :text)
+    # Structured error: +range+ and +found+ are nil without a token, +label+ too; +expected+ holds terminal names
+    # (EOF is "EOF") and is empty unless the error is a syntax error.
+    Diagnostic = Struct.new(:severity, :code, :message, :label, :source, :range, :found, :expected)
+
+    # Data step of format_error: a Diagnostic for a failed parse, nil when it was accepted. Needs no source text.
+    def diagnose(grammar, result, source_name = '<input>')
       status = result.status
       return nil if status == ParseStatus::ACCEPT
-      return 'error: out of memory' if status == ParseStatus::MEMORY_ERROR
+      return Diagnostic.new('error', 'memory-error', 'out of memory', nil, source_name, nil, nil, []) if status == ParseStatus::MEMORY_ERROR
 
       token = result.token
       data = token&.data
       shown = data && quote(data)
-      message, label = describe(grammar, result, status, shown)
-      return "error: #{message}" if token.nil?
+      message, label, expected = describe(grammar, result, status, shown)
+      code = { ParseStatus::SYNTAX_ERROR => 'syntax-error', ParseStatus::LEXICAL_ERROR => 'lexical-error',
+               ParseStatus::TOKEN_ERROR => 'tokenizer-error' }.fetch(status, 'comment-error')
+      names = expected.map { |s| grammar.symbols[s].name }
+      return Diagnostic.new('error', code, message, nil, source_name, nil, nil, names) if token.nil?
 
-      length = data ? data.length : 0
-      (["error: #{message}"] + snippet(text, token.line, token.column, length, label, source_name)).join("\n")
+      where = Range.new(Position.new(token.offset, token.line, token.column),
+                        Position.new(token.end_offset, token.end_line, token.end_column))
+      text = data && units_to_s(data.each.to_a)
+      Diagnostic.new('error', code, message, label, source_name, where, Found.new(grammar.symbols[token.symbol].name, text), names)
+    end
+
+    # Every error of a parse: the recovered errors in input order, or the single error, or [] when accepted.
+    def diagnose_all(grammar, result, source_name = '<input>')
+      results = result.errors.empty? ? [result] : result.errors
+      results.map { |r| diagnose(grammar, r, source_name) }.compact
+    end
+
+    # Render step: the compiler-style message of a diagnostic; +text+ is the parsed Utf16Text.
+    def render_text(diagnostic, text)
+      head = "#{diagnostic.severity}: #{diagnostic.message}"
+      where = diagnostic.range
+      return head if where.nil?
+
+      length = where.end.offset - where.start.offset
+      ([head] + snippet(text, where.start.line, where.start.column, length, diagnostic.label || '', diagnostic.source)).join("\n")
+    end
+
+    # Multi-line message for a failed parse, nil when the parse was accepted: render_text(diagnose(...), text).
+    def format_error(grammar, result, text, source_name = '<input>')
+      diagnostic = diagnose(grammar, result, source_name)
+      diagnostic && render_text(diagnostic, text)
+    end
+
+    def units_to_s(units)
+      units.pack('v*').force_encoding(Encoding::UTF_16LE).encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "\uFFFD")
+    end
+
+    # ---- JSON and LSP: one writer, so the output is byte-identical in every language ----
+    ESCAPES = { '"' => '\\"', '\\' => '\\\\', "\b" => '\\b', "\t" => '\\t', "\n" => '\\n', "\f" => '\\f', "\r" => '\\r' }.freeze
+
+    def escape(text)
+      body = text.gsub(/["\\\x00-\x1f]/) { |c| ESCAPES[c] || format('\\u%04x', c.ord) }
+      "\"#{body}\""
+    end
+
+    # Values: nil, Integer, String, Array, Hash (insertion-ordered).
+    def dump(value, pretty, level = 0)
+      case value
+      when nil then 'null'
+      when Integer then value.to_s
+      when String then escape(value)
+      else
+        hash = value.is_a?(Hash)
+        return hash ? '{}' : '[]' if value.empty?
+
+        items = if hash then value.map { |k, v| "#{escape(k.to_s)}:#{pretty ? ' ' : ''}#{dump(v, pretty, level + 1)}" }
+                else value.map { |v| dump(v, pretty, level + 1) }
+                end
+        open, close = hash ? %w[{ }] : %w[[ ]]
+        return "#{open}#{items.join(',')}#{close}" unless pretty
+
+        inner = '  ' * (level + 1)
+        "#{open}\n#{items.map { |i| inner + i }.join(",\n")}\n#{'  ' * level}#{close}"
+      end
+    end
+
+    def position_hash(pos)
+      { offset: pos.offset, line: pos.line, column: pos.column }
+    end
+
+    def found_hash(found)
+      found && { symbol: found.symbol, text: found.text }
+    end
+
+    def json_object(d)
+      where = d.range && { start: position_hash(d.range.start), end: position_hash(d.range.end) }
+      { severity: d.severity, code: d.code, message: d.message, label: d.label, source: d.source,
+        range: where, found: found_hash(d.found), expected: d.expected.to_a }
+    end
+
+    def lsp_object(d, tool)
+      if d.range.nil?
+        start = finish = { line: 0, character: 0 }
+      else
+        start = { line: d.range.start.line - 1, character: d.range.start.column - 1 }
+        finish = { line: d.range.end.line - 1, character: d.range.end.column - 1 }
+      end
+      { range: { start: start, end: finish }, severity: 1, code: d.code, source: tool, message: d.message,
+        data: { file: d.source, label: d.label, found: found_hash(d.found), expected: d.expected.to_a } }
+    end
+
+    def render_json(diagnostic, pretty = false)
+      dump(json_object(diagnostic), pretty)
+    end
+
+    def render_json_list(diagnostics, pretty = false)
+      dump(diagnostics.map { |d| json_object(d) }, pretty)
+    end
+
+    def render_lsp(diagnostic, pretty = false, tool = 'kessels-gold')
+      dump(lsp_object(diagnostic, tool), pretty)
+    end
+
+    def render_lsp_list(diagnostics, pretty = false, tool = 'kessels-gold')
+      dump(diagnostics.map { |d| lsp_object(d, tool) }, pretty)
     end
 
     # All errors of a parse with error recovery (+sync_tokens+): one format_error block per error, separated by blank
@@ -79,10 +187,10 @@ module GoldEngine
         label = if names.size == 1 then "expected #{names[0]} here"
                 else shown ? 'unexpected token' : 'unexpected end of input'
                 end
-        [message, label]
-      when ParseStatus::LEXICAL_ERROR then ["unexpected character #{shown || 'end of input'}", 'not recognised']
-      when ParseStatus::TOKEN_ERROR then ["invalid token #{shown || 'end of input'}", 'invalid token']
-      else ['unterminated comment', 'comment starts here']
+        [message, label, expected]
+      when ParseStatus::LEXICAL_ERROR then ["unexpected character #{shown || 'end of input'}", 'not recognised', []]
+      when ParseStatus::TOKEN_ERROR then ["invalid token #{shown || 'end of input'}", 'invalid token', []]
+      else ['unterminated comment', 'comment starts here', []]
       end
     end
 

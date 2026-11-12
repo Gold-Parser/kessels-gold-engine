@@ -11,19 +11,83 @@ error: expected `Number`, `-` or `(`, found `+`
   |     ^ unexpected token
 ```
 
-The output is **byte-identical in all 11 languages** (the tests in `tools/diag/` enforce it).
+The same failure is also available as **data** — a `Diagnostic` object — that editors and CI can consume, and can be
+rendered as text, JSON or an LSP `Diagnostic`. The output of every renderer is **byte-identical in all 11 languages**
+(the tests in `tools/diag/` enforce it).
+
+## Data step and render step
+`format_error` is two steps. `diagnose` builds a `Diagnostic` from the parse result and needs no source text;
+a renderer turns it into a string. `format_error(...) = render_text(diagnose(...), text)`.
+
+```
+result = parser.parse(text)
+d = diagnose(grammar, result, "input.txt")        # None/null/nil when the parse was accepted
+render_text(d, text)                              # the compiler-style message above (needs the text)
+render_json(d)                                    # {"severity":"error","code":"syntax-error",...}
+render_lsp(d)                                     # an LSP Diagnostic object
+diagnose_all(grammar, result, "input.txt")        # every error of a parse with recovery (a list)
+render_json_list(all) / render_lsp_list(all)      # arrays; the LSP array is `diagnostics` of publishDiagnostics
+```
+
+### The `Diagnostic`
+| field | meaning |
+|---|---|
+| `severity` | always `"error"` |
+| `code` | `syntax-error`, `lexical-error`, `tokenizer-error`, `comment-error` or `memory-error` |
+| `message` | the first line of the text form without `error: ` |
+| `label` | the underline label (`unexpected token`, `expected `A` here`, …); null without a token |
+| `source` | the `source_name` passed to `diagnose` |
+| `range` | `start`/`end`, each `{offset, line, column}`; null without a token. `offset` is a UTF-16 unit index; `line` and `column` are 1-based; `end` is exclusive. It is the offending token's extent |
+| `found` | `{symbol, text}`: the grammar symbol name and the token text (null at the end of input; lone surrogates become U+FFFD); null without a token |
+| `expected` | the grammar's terminal names in index order with `"EOF"` last — raw names, not the backticked display form. Empty unless the error is a syntax error |
+
+A memory error has no range, found or label.
+
+### JSON
+Fixed key order: `severity code message label source range found expected`. Compact has no spaces; pretty is the layout of
+`JSON.stringify(value, null, 2)` (empty arrays are `[]`). Only `" \ \b \f \n \r \t` and the other control
+characters (`\u00xx`, lowercase) are escaped; everything else is raw UTF-8. Each port has its own tiny writer, so there is
+no JSON library dependency.
+
+```json
+{"severity":"error","code":"syntax-error","message":"expected `Number`, `-` or `(`, found `+`","label":"unexpected token","source":"crlf.input","range":{"start":{"offset":5,"line":2,"column":1},"end":{"offset":6,"line":2,"column":2}},"found":{"symbol":"+","text":"+"},"expected":["Number","-","("]}
+```
+
+### LSP
+`render_lsp` produces a [`Diagnostic`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#diagnostic):
+`range` with 0-based `line`/`character` (UTF-16 units, which is what the columns are), `severity` 1 (Error), `code`,
+`source` (default `"kessels-gold"`, a parameter) and `message`. What LSP has no field for goes in `data`:
+`{file, label, found, expected}`. A diagnostic without a range gets `0:0`–`0:0`. `render_lsp_list` is the array to put in
+`textDocument/publishDiagnostics`.
+
+```json
+{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number`, `-` or `(`, found `+`","data":{"file":"crlf.input","label":"unexpected token","found":{"symbol":"+","text":"+"},"expected":["Number","-","("]}}
+```
 
 ## API (names follow each language's conventions)
 
 | | |
 |---|---|
-| `format_error(grammar, result, text, source_name)` | message for a failed parse, `None`/null/empty when the parse was accepted |
+| `diagnose(grammar, result, source_name)` | the data step: a `Diagnostic`, or none when the parse was accepted |
+| `diagnose_all(grammar, result, source_name)` | every error of a parse with recovery, else the single error, else an empty list |
+| `render_text(diagnostic, text)` | the compiler-style message |
+| `render_json(diagnostic, pretty)` / `render_json_list(list, pretty)` | JSON object / array |
+| `render_lsp(diagnostic, pretty, tool)` / `render_lsp_list(list, pretty, tool)` | LSP `Diagnostic` / `diagnostics` array |
+| `format_error(grammar, result, text, source_name)` | `render_text(diagnose(…), text)`: message for a failed parse, `None`/null/empty when the parse was accepted |
 | `exact_expected_symbols(grammar, lalr_stack)` | the terminals that can really follow, found by dry-running every terminal on the parse stack (used for `expected …`) |
 | `expected_symbols(grammar, lalr_state)` | the older, cheaper list: the terminals one LALR state has actions for (kept as the fallback when `lalr_stack` is empty) |
 | `LalrMachine.accepts(grammar, states, symbol)` | the dry run itself: would `symbol` be accepted from this state stack? Works on a copy |
 | `ParseResult.lalr_stack` | for syntax errors: the LALR state stack (bottom to top) before the failing token caused any reduction |
 
 `text` is the `Utf16Text` that was parsed; `source_name` is shown after `-->`.
+
+Spelling per language: Python/Ruby `snake_case` (`render_json_list`); JavaScript/TypeScript/PHP/Java `camelCase`
+(`renderJsonList`; PHP and Ruby keep them on the `Diagnostics` class/module; Java's `Diagnostics.diagnose` returns a
+`Diagnostic` record with nested `Position`, `Range`, `Found`); C# `PascalCase` (`RenderJsonList`; the range type is
+`SourceRange` to avoid `System.Range`); Go `Diagnose`, `RenderJSON`, `RenderJSONList`, `RenderLSP` (nil pointer = accepted);
+Rust `diagnose` returns `Option<Diagnostic>`; C++ `std::optional<Diagnostic>`; Delphi
+`Diagnose(grammar, result, source, out D): Boolean`, `RenderJson`, `RenderLsp`, `RenderText` (`Label` is a keyword, so the
+field is `Caption`, with `HasCaption`/`HasRange`/`HasFound`).
 
 ## How the information is obtained
 * **Expected tokens**: while one token is fed, `LalrMachine` journals the state of every stack entry it pops below the
@@ -60,10 +124,20 @@ Names are shown in backticks, EOF as `end of input`.
 result = parser.parse(text)
 if not accepted: print(format_error(grammar, result, text, file_name))
 ```
-The generated interpreter skeletons (`templates/`) accept `--pretty` to use it; without the flag they print the
-original one-line messages of the C template.
+The generated interpreter skeletons (`templates/`) accept `--pretty` (= `--diagnostics=text`) to use it, or
+`--diagnostics=text|json|json-pretty|lsp` to choose the renderer; the JSON and LSP forms are one line (pretty: indented)
+on stdout, exit status 1. Without a flag they print the original one-line messages of the C template.
+
+## Tests
+`tools/diag/check.sh` runs a generated interpreter over `tools/diag/cases` four times (`--pretty`, `--diagnostics=json`,
+`--diagnostics=json-pretty`, `--diagnostics=lsp`) and compares with `tools/diag/expected/<case>.{out,json,jsonp,lsp}`;
+every language's `templates/run_test.sh` calls it. The cases include JSON escaping (`quote`, `backslash`, `ctrl`),
+non-ASCII (`unicode`) and a lone surrogate (`astral`, an emoji that the lexer reports one UTF-16 unit at a time).
+The recovery oracle `tools/pgt/recover_expected.txt` also contains the `json:` and `lsp:` list renderings of every
+recovered error set. The expected files were recorded with the Python implementation and checked by hand.
 
 ## Limits
+* The text form's underline length is `end.offset - start.offset` of the token, as before.
 * The expected list is exact for the grammar's LALR tables. Before this change the list came from the state *where the error
   was detected*, which is after the parser had performed the reductions that LALR lookahead merging allows on a token that is
   really wrong; e.g. `(1 + 2` at end of input reported `+`, `-` or `)` but not `*`/`/`, and `1 2` wrongly listed `)`. The

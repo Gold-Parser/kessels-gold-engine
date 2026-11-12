@@ -18,7 +18,68 @@ function ExpectedSymbols(AGrammar: TGrammar; ALalrState: Integer): TIntArray;
   merging cannot add or hide entries. }
 function ExactExpectedSymbols(AGrammar: TGrammar; const ALalrStack: TIntArray): TIntArray;
 
-{ Multi-line message (lines separated by #10) for a failed parse; '' when the parse was accepted. }
+type
+  TNameArray = array of UnicodeString;
+
+  { A position: Offset is a UTF-16 code-unit index; Line and Column are 1-based. }
+  TDiagPosition = record
+    Offset, Line, Column: Integer;
+  end;
+
+  { Half-open range of the offending token. }
+  TDiagRange = record
+    Start, Stop: TDiagPosition;
+  end;
+
+  { The token that was found; HasText is False at the end of input. }
+  TDiagFound = record
+    Symbol: UnicodeString;
+    Text: UnicodeString;
+    HasText: Boolean;
+  end;
+
+  { Structured error (see docs/DIAGNOSTICS.md): the data step of FormatError. Range, Found and Caption (the label)
+    exist only when HasRange / HasFound / HasCaption; Expected holds terminal names (EOF is 'EOF') and is empty
+    unless the error is a syntax error. Code is syntax-error, lexical-error, tokenizer-error, comment-error or
+    memory-error. }
+  TDiagnostic = record
+    Severity, Code, Message: UnicodeString;
+    Caption: UnicodeString;
+    HasCaption: Boolean;
+    Source: UnicodeString;
+    HasRange: Boolean;
+    Range: TDiagRange;
+    HasFound: Boolean;
+    Found: TDiagFound;
+    Expected: TNameArray;
+  end;
+
+  TDiagnosticArray = array of TDiagnostic;
+
+{ Data step of FormatError: False when the parse was accepted, else the Diagnostic of the failure. Needs no source text. }
+function Diagnose(AGrammar: TGrammar; AResult: TParseResult; const ASourceName: UnicodeString;
+  out ADiagnostic: TDiagnostic): Boolean;
+
+{ Every error of a parse: the recovered errors in input order, or the single error, or an empty array. }
+function DiagnoseAll(AGrammar: TGrammar; AResult: TParseResult; const ASourceName: UnicodeString): TDiagnosticArray;
+
+{ Render step: the compiler-style message (lines separated by #10) of a diagnostic; AText is the parsed input. }
+function RenderText(const ADiagnostic: TDiagnostic; AText: TUtf16Text): UnicodeString;
+
+{ One diagnostic as a JSON object: severity code message label source range found expected. Compact, or
+  JSON.stringify(v, null, 2) layout when APretty; byte-identical in every language port. }
+function RenderJson(const ADiagnostic: TDiagnostic; APretty: Boolean = False): UnicodeString;
+{ A JSON array of RenderJson objects ('[]' for none). }
+function RenderJsonList(const ADiagnostics: TDiagnosticArray; APretty: Boolean = False): UnicodeString;
+{ One diagnostic as a Language Server Protocol Diagnostic object (0-based range, severity 1 = Error). }
+function RenderLsp(const ADiagnostic: TDiagnostic; APretty: Boolean = False;
+  const ATool: UnicodeString = 'kessels-gold'): UnicodeString;
+{ The diagnostics array of textDocument/publishDiagnostics. }
+function RenderLspList(const ADiagnostics: TDiagnosticArray; APretty: Boolean = False;
+  const ATool: UnicodeString = 'kessels-gold'): UnicodeString;
+
+{ Multi-line message (lines separated by #10) for a failed parse; '' when the parse was accepted:
+  RenderText(Diagnose(...)). }
 function FormatError(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;
   const ASourceName: UnicodeString): UnicodeString;
 
@@ -40,9 +101,6 @@ uses
 const
   MaxFoundUnits = 40;
   MaxListed = 6;
-
-type
-  TStringArray = array of UnicodeString;
 
 procedure AddSorted(var AItems: TIntArray; AValue: Integer);
 var
@@ -114,7 +172,7 @@ begin
     Result := '`' + AGrammar.Symbols[ASymbol].Name + '`';
 end;
 
-function JoinNames(const ANames: TStringArray; ACount: Integer): UnicodeString;
+function JoinNames(const ANames: TNameArray; ACount: Integer): UnicodeString;
 var
   I: Integer;
 begin
@@ -127,7 +185,7 @@ begin
   end;
 end;
 
-function NameList(const ANames: TStringArray): UnicodeString;
+function NameList(const ANames: TNameArray): UnicodeString;
 var
   N: Integer;
 begin
@@ -265,21 +323,54 @@ begin
     Pad + ' | ' + StringOfChar(' ', Offset) + StringOfChar('^', Span) + ' ' + ALabel;
 end;
 
-function FormatError(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;
-  const ASourceName: UnicodeString): UnicodeString;
+function WellFormed(const AData: TTextSlice): UnicodeString;
 var
-  Token: TToken;
-  Shown, Found, Message, Caption: UnicodeString;
-  Names: TStringArray;
-  Expected: TIntArray;
-  HasData: Boolean;
-  I, Length_: Integer;
+  I: Integer;
+  U, V: Word;
 begin
   Result := '';
+  I := 0;
+  while I < AData.Count do
+  begin
+    U := Ord(AData.Start[I]);
+    if (U >= $D800) and (U <= $DBFF) and (I + 1 < AData.Count) and
+       (Ord(AData.Start[I + 1]) >= $DC00) and (Ord(AData.Start[I + 1]) <= $DFFF) then
+    begin
+      V := Ord(AData.Start[I + 1]);
+      Result := Result + WideChar(U) + WideChar(V);
+      Inc(I);
+    end
+    else if (U >= $D800) and (U <= $DFFF) then
+      Result := Result + WideChar($FFFD)
+    else
+      Result := Result + WideChar(U);
+    Inc(I);
+  end;
+end;
+
+function Diagnose(AGrammar: TGrammar; AResult: TParseResult; const ASourceName: UnicodeString;
+  out ADiagnostic: TDiagnostic): Boolean;
+var
+  Token: TToken;
+  Shown, Found, Message, Caption, Code: UnicodeString;
+  Names: TNameArray;
+  Expected: TIntArray;
+  HasData: Boolean;
+  I: Integer;
+begin
+  Result := False;
+  ADiagnostic := Default(TDiagnostic);
   if AResult.Status = psAccept then
     Exit;
+  Result := True;
+  ADiagnostic.Severity := 'error';
+  ADiagnostic.Source := ASourceName;
   if AResult.Status = psMemoryError then
-    Exit('error: out of memory');
+  begin
+    ADiagnostic.Code := 'memory-error';
+    ADiagnostic.Message := 'out of memory';
+    Exit;
+  end;
   Token := AResult.Token;
   HasData := (Token <> nil) and Token.Data.HasData;
   Shown := '';
@@ -297,8 +388,12 @@ begin
         else
           Expected := ExpectedSymbols(AGrammar, AResult.LalrState);
         SetLength(Names, System.Length(Expected));
+        SetLength(ADiagnostic.Expected, System.Length(Expected));
         for I := 0 to High(Expected) do
+        begin
           Names[I] := SymbolName(AGrammar, Expected[I]);
+          ADiagnostic.Expected[I] := AGrammar.Symbols[Expected[I]].Name;
+        end;
         if System.Length(Names) = 0 then
           Message := 'unexpected ' + Found
         else
@@ -309,27 +404,394 @@ begin
           Caption := 'unexpected token'
         else
           Caption := 'unexpected end of input';
+        Code := 'syntax-error';
       end;
     psLexicalError:
       begin
         Message := 'unexpected character ' + Found;
         Caption := 'not recognised';
+        Code := 'lexical-error';
       end;
     psTokenError:
       begin
         Message := 'invalid token ' + Found;
         Caption := 'invalid token';
+        Code := 'tokenizer-error';
       end;
   else
     Message := 'unterminated comment';
     Caption := 'comment starts here';
+    Code := 'comment-error';
   end;
+  ADiagnostic.Code := Code;
+  ADiagnostic.Message := Message;
   if Token = nil then
-    Exit('error: ' + Message);
-  Length_ := 0;
+    Exit;
+  ADiagnostic.Caption := Caption;
+  ADiagnostic.HasCaption := True;
+  ADiagnostic.HasRange := True;
+  ADiagnostic.Range.Start.Offset := Token.Offset;
+  ADiagnostic.Range.Start.Line := Token.Line;
+  ADiagnostic.Range.Start.Column := Token.Column;
+  ADiagnostic.Range.Stop.Offset := Token.EndOffset;
+  ADiagnostic.Range.Stop.Line := Token.EndLine;
+  ADiagnostic.Range.Stop.Column := Token.EndColumn;
+  ADiagnostic.HasFound := True;
+  ADiagnostic.Found.Symbol := AGrammar.Symbols[Token.Symbol].Name;
+  ADiagnostic.Found.HasText := HasData;
   if HasData then
-    Length_ := Token.Data.Count;
-  Result := 'error: ' + Message + #10 + Snippet(AText, Token.Line, Token.Column, Length_, Caption, ASourceName);
+    ADiagnostic.Found.Text := WellFormed(Token.Data);
+end;
+
+function DiagnoseAll(AGrammar: TGrammar; AResult: TParseResult; const ASourceName: UnicodeString): TDiagnosticArray;
+var
+  I: Integer;
+  D: TDiagnostic;
+begin
+  Result := nil;
+  if AResult.Errors.Count = 0 then
+  begin
+    if Diagnose(AGrammar, AResult, ASourceName, D) then
+    begin
+      SetLength(Result, 1);
+      Result[0] := D;
+    end;
+    Exit;
+  end;
+  for I := 0 to AResult.Errors.Count - 1 do
+    if Diagnose(AGrammar, AResult.Errors[I], ASourceName, D) then
+    begin
+      SetLength(Result, System.Length(Result) + 1);
+      Result[High(Result)] := D;
+    end;
+end;
+
+function RenderText(const ADiagnostic: TDiagnostic; AText: TUtf16Text): UnicodeString;
+begin
+  Result := ADiagnostic.Severity + ': ' + ADiagnostic.Message;
+  if not ADiagnostic.HasRange then
+    Exit;
+  Result := Result + #10 + Snippet(AText, ADiagnostic.Range.Start.Line, ADiagnostic.Range.Start.Column,
+    ADiagnostic.Range.Stop.Offset - ADiagnostic.Range.Start.Offset, ADiagnostic.Caption, ADiagnostic.Source);
+end;
+
+function FormatError(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;
+  const ASourceName: UnicodeString): UnicodeString;
+var
+  D: TDiagnostic;
+begin
+  Result := '';
+  if Diagnose(AGrammar, AResult, ASourceName, D) then
+    Result := RenderText(D, AText);
+end;
+
+{ ---- JSON and LSP: one writer, so the output is byte-identical in every language ---- }
+
+type
+  TJsonWriter = class
+  private
+    FOut: UnicodeString;
+    FPretty: Boolean;
+    FIsObject: array of Boolean;
+    FHasItems: array of Boolean;
+    procedure Separate;
+    procedure Escape(const AText: UnicodeString);
+    procedure Open(AChar: WideChar; AIsObject: Boolean);
+    procedure Close(AChar: WideChar);
+  public
+    constructor Create(APretty: Boolean);
+    procedure BeginObject;
+    procedure EndObject;
+    procedure BeginArray;
+    procedure EndArray;
+    procedure Key(const AName: UnicodeString);
+    procedure Str(const AValue: UnicodeString);
+    procedure OptStr(AHas: Boolean; const AValue: UnicodeString);
+    procedure Int(AValue: Integer);
+    procedure Null;
+    property Text: UnicodeString read FOut;
+  end;
+
+constructor TJsonWriter.Create(APretty: Boolean);
+begin
+  inherited Create;
+  FPretty := APretty;
+end;
+
+{ Comma and line break before an object key or an array element. }
+procedure TJsonWriter.Separate;
+var
+  Top: Integer;
+begin
+  Top := System.Length(FHasItems) - 1;
+  if FHasItems[Top] then
+    FOut := FOut + ',';
+  FHasItems[Top] := True;
+  if FPretty then
+    FOut := FOut + #10 + StringOfChar(' ', 2 * System.Length(FHasItems));
+end;
+
+procedure TJsonWriter.Escape(const AText: UnicodeString);
+var
+  I: Integer;
+  C: Word;
+begin
+  FOut := FOut + '"';
+  for I := 1 to System.Length(AText) do
+  begin
+    C := Ord(AText[I]);
+    case C of
+      34: FOut := FOut + '\"';
+      92: FOut := FOut + '\\';
+      8: FOut := FOut + '\b';
+      9: FOut := FOut + '\t';
+      10: FOut := FOut + '\n';
+      12: FOut := FOut + '\f';
+      13: FOut := FOut + '\r';
+    else
+      if C < 32 then
+        FOut := FOut + '\u' + UnicodeString(LowerCase(IntToHex(C, 4)))
+      else
+        FOut := FOut + AText[I];
+    end;
+  end;
+  FOut := FOut + '"';
+end;
+
+procedure TJsonWriter.Open(AChar: WideChar; AIsObject: Boolean);
+begin
+  { an array element needs its separator; an object value follows its key }
+  if (System.Length(FHasItems) > 0) and not FIsObject[High(FIsObject)] then
+    Separate;
+  FOut := FOut + AChar;
+  SetLength(FIsObject, System.Length(FIsObject) + 1);
+  SetLength(FHasItems, System.Length(FHasItems) + 1);
+  FIsObject[High(FIsObject)] := AIsObject;
+  FHasItems[High(FHasItems)] := False;
+end;
+
+procedure TJsonWriter.Close(AChar: WideChar);
+var
+  Had: Boolean;
+begin
+  Had := FHasItems[High(FHasItems)];
+  SetLength(FIsObject, System.Length(FIsObject) - 1);
+  SetLength(FHasItems, System.Length(FHasItems) - 1);
+  if Had and FPretty then
+    FOut := FOut + #10 + StringOfChar(' ', 2 * System.Length(FHasItems));
+  FOut := FOut + AChar;
+end;
+
+procedure TJsonWriter.BeginObject;
+begin
+  Open('{', True);
+end;
+
+procedure TJsonWriter.EndObject;
+begin
+  Close('}');
+end;
+
+procedure TJsonWriter.BeginArray;
+begin
+  Open('[', False);
+end;
+
+procedure TJsonWriter.EndArray;
+begin
+  Close(']');
+end;
+
+procedure TJsonWriter.Key(const AName: UnicodeString);
+begin
+  Separate;
+  Escape(AName);
+  FOut := FOut + ':';
+  if FPretty then
+    FOut := FOut + ' ';
+end;
+
+procedure TJsonWriter.Str(const AValue: UnicodeString);
+begin
+  if (System.Length(FHasItems) > 0) and not FIsObject[High(FIsObject)] then
+    Separate;
+  Escape(AValue);
+end;
+
+procedure TJsonWriter.OptStr(AHas: Boolean; const AValue: UnicodeString);
+begin
+  if AHas then
+    Str(AValue)
+  else
+    Null;
+end;
+
+procedure TJsonWriter.Int(AValue: Integer);
+begin
+  if (System.Length(FHasItems) > 0) and not FIsObject[High(FIsObject)] then
+    Separate;
+  FOut := FOut + UnicodeString(IntToStr(AValue));
+end;
+
+procedure TJsonWriter.Null;
+begin
+  if (System.Length(FHasItems) > 0) and not FIsObject[High(FIsObject)] then
+    Separate;
+  FOut := FOut + 'null';
+end;
+
+procedure WritePosition(W: TJsonWriter; const APosition: TDiagPosition);
+begin
+  W.BeginObject;
+  W.Key('offset'); W.Int(APosition.Offset);
+  W.Key('line'); W.Int(APosition.Line);
+  W.Key('column'); W.Int(APosition.Column);
+  W.EndObject;
+end;
+
+procedure WriteFound(W: TJsonWriter; const ADiagnostic: TDiagnostic);
+begin
+  if not ADiagnostic.HasFound then
+  begin
+    W.Null;
+    Exit;
+  end;
+  W.BeginObject;
+  W.Key('symbol'); W.Str(ADiagnostic.Found.Symbol);
+  W.Key('text'); W.OptStr(ADiagnostic.Found.HasText, ADiagnostic.Found.Text);
+  W.EndObject;
+end;
+
+procedure WriteExpected(W: TJsonWriter; const ADiagnostic: TDiagnostic);
+var
+  I: Integer;
+begin
+  W.BeginArray;
+  for I := 0 to High(ADiagnostic.Expected) do
+    W.Str(ADiagnostic.Expected[I]);
+  W.EndArray;
+end;
+
+procedure WriteJsonObject(W: TJsonWriter; const D: TDiagnostic);
+begin
+  W.BeginObject;
+  W.Key('severity'); W.Str(D.Severity);
+  W.Key('code'); W.Str(D.Code);
+  W.Key('message'); W.Str(D.Message);
+  W.Key('label'); W.OptStr(D.HasCaption, D.Caption);
+  W.Key('source'); W.Str(D.Source);
+  W.Key('range');
+  if D.HasRange then
+  begin
+    W.BeginObject;
+    W.Key('start'); WritePosition(W, D.Range.Start);
+    W.Key('end'); WritePosition(W, D.Range.Stop);
+    W.EndObject;
+  end
+  else
+    W.Null;
+  W.Key('found'); WriteFound(W, D);
+  W.Key('expected'); WriteExpected(W, D);
+  W.EndObject;
+end;
+
+procedure WriteLspPosition(W: TJsonWriter; ALine, ACharacter: Integer);
+begin
+  W.BeginObject;
+  W.Key('line'); W.Int(ALine);
+  W.Key('character'); W.Int(ACharacter);
+  W.EndObject;
+end;
+
+procedure WriteLspObject(W: TJsonWriter; const D: TDiagnostic; const ATool: UnicodeString);
+begin
+  W.BeginObject;
+  W.Key('range');
+  W.BeginObject;
+  W.Key('start');
+  if D.HasRange then
+    WriteLspPosition(W, D.Range.Start.Line - 1, D.Range.Start.Column - 1)
+  else
+    WriteLspPosition(W, 0, 0);
+  W.Key('end');
+  if D.HasRange then
+    WriteLspPosition(W, D.Range.Stop.Line - 1, D.Range.Stop.Column - 1)
+  else
+    WriteLspPosition(W, 0, 0);
+  W.EndObject;
+  W.Key('severity'); W.Int(1);
+  W.Key('code'); W.Str(D.Code);
+  W.Key('source'); W.Str(ATool);
+  W.Key('message'); W.Str(D.Message);
+  W.Key('data');
+  W.BeginObject;
+  W.Key('file'); W.Str(D.Source);
+  W.Key('label'); W.OptStr(D.HasCaption, D.Caption);
+  W.Key('found'); WriteFound(W, D);
+  W.Key('expected'); WriteExpected(W, D);
+  W.EndObject;
+  W.EndObject;
+end;
+
+function RenderJson(const ADiagnostic: TDiagnostic; APretty: Boolean): UnicodeString;
+var
+  W: TJsonWriter;
+begin
+  W := TJsonWriter.Create(APretty);
+  try
+    WriteJsonObject(W, ADiagnostic);
+    Result := W.Text;
+  finally
+    W.Free;
+  end;
+end;
+
+function RenderJsonList(const ADiagnostics: TDiagnosticArray; APretty: Boolean): UnicodeString;
+var
+  W: TJsonWriter;
+  I: Integer;
+begin
+  W := TJsonWriter.Create(APretty);
+  try
+    W.BeginArray;
+    for I := 0 to High(ADiagnostics) do
+      WriteJsonObject(W, ADiagnostics[I]);
+    W.EndArray;
+    Result := W.Text;
+  finally
+    W.Free;
+  end;
+end;
+
+function RenderLsp(const ADiagnostic: TDiagnostic; APretty: Boolean; const ATool: UnicodeString): UnicodeString;
+var
+  W: TJsonWriter;
+begin
+  W := TJsonWriter.Create(APretty);
+  try
+    WriteLspObject(W, ADiagnostic, ATool);
+    Result := W.Text;
+  finally
+    W.Free;
+  end;
+end;
+
+function RenderLspList(const ADiagnostics: TDiagnosticArray; APretty: Boolean;
+  const ATool: UnicodeString): UnicodeString;
+var
+  W: TJsonWriter;
+  I: Integer;
+begin
+  W := TJsonWriter.Create(APretty);
+  try
+    W.BeginArray;
+    for I := 0 to High(ADiagnostics) do
+      WriteLspObject(W, ADiagnostics[I], ATool);
+    W.EndArray;
+    Result := W.Text;
+  finally
+    W.Free;
+  end;
 end;
 
 function FormatErrors(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;

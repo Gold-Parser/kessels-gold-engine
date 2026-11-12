@@ -15,7 +15,7 @@ Engine grammar.go", saved as "<Name>_grammar.go" in the same directory.
 Save this output as "<Name>.go" (package main) and run the program with:
 <program> [input-file]   (default: Example.input)
 Add --pretty for compiler-style error messages (the engine's diagnostics module,
-see docs/DIAGNOSTICS.md).
+see docs/DIAGNOSTICS.md), or --diagnostics=text|json|json-pretty|lsp to choose the renderer.
 ##END-NOTES
 ##ID-SEPARATOR '_'
 ##ID-SYMBOL-PREFIX 'Symbol'
@@ -133,14 +133,24 @@ func (i *interpreter) %ID%(token *g.Token, indent int) (string, bool) {
 ##END-RULES
 ##END-RULE-TABLE
 func run() int {
-	// Usage: <program> [--pretty] [input-file]. --pretty prints compiler-style error messages.
-	pretty, fileName := false, "Example.input"
+	// Usage: <program> [--pretty | --diagnostics=text|json|json-pretty|lsp] [input-file]. --pretty is
+	// --diagnostics=text: compiler-style error messages; json and lsp print the structured Diagnostic.
+	style, fileName := "", "Example.input"
 	for _, arg := range os.Args[1:] {
-		if arg == "--pretty" {
-			pretty = true
-		} else {
+		switch {
+		case arg == "--pretty":
+			style = "text"
+		case strings.HasPrefix(arg, "--diagnostics="):
+			style = strings.TrimPrefix(arg, "--diagnostics=")
+		default:
 			fileName = arg
 		}
+	}
+	switch style {
+	case "", "text", "json", "json-pretty", "lsp":
+	default:
+		fmt.Printf("Unknown diagnostics style: %s\n", style)
+		return 1
 	}
 
 	// Load the input file into memory.
@@ -157,8 +167,18 @@ func run() int {
 	result := g.NewParser(grammar).Parse(text, g.ParserOptions{TrimReductions: trimReductions})
 
 	// Show a message about the parser result.
-	if pretty && result.Status != g.ParseAccept {
-		fmt.Println(g.FormatError(grammar, result, text, fileName))
+	if style != "" && result.Status != g.ParseAccept {
+		diagnostic := g.Diagnose(grammar, result, fileName)
+		switch style {
+		case "json":
+			fmt.Println(g.RenderJSON(diagnostic, false))
+		case "json-pretty":
+			fmt.Println(g.RenderJSON(diagnostic, true))
+		case "lsp":
+			fmt.Println(g.RenderLSP(diagnostic, false, "kessels-gold"))
+		default:
+			fmt.Println(g.RenderText(diagnostic, text))
+		}
 		return 1
 	}
 	switch result.Status {

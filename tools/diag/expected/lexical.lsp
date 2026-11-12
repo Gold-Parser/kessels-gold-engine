@@ -1,0 +1,1 @@
+{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}},"severity":1,"code":"lexical-error","source":"kessels-gold","message":"unexpected character `$`","data":{"file":"lexical.input","label":"not recognised","found":{"symbol":"Error","text":"$"},"expected":[]}}

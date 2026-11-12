@@ -98,8 +98,8 @@ public static class Diagnostics
         return blocks + "\n\n" + summary;
     }
 
-    /// <summary>Multi-line message for a failed parse, null when the parse was accepted.</summary>
-    public static string? FormatError(Grammar grammar, ParseResult result, Utf16Text text, string sourceName = "<input>")
+    /// <summary>Data step of <see cref="FormatError"/>: a <see cref="Diagnostic"/> for a failed parse, null when accepted.</summary>
+    public static Diagnostic? Diagnose(Grammar grammar, ParseResult result, string sourceName = "<input>")
     {
         if (result.Status == ParseStatus.Accept)
         {
@@ -108,7 +108,7 @@ public static class Diagnostics
 
         if (result.Status == ParseStatus.MemoryError)
         {
-            return "error: out of memory";
+            return new Diagnostic("error", "memory-error", "out of memory", null, sourceName, null, null, []);
         }
 
         Token? token = result.Token;
@@ -116,6 +116,8 @@ public static class Diagnostics
         string? shown = data is { } d ? Quote(d.Span) : null;
         string message;
         string label;
+        string code;
+        var expectedNames = new List<string>();
         switch (result.Status)
         {
             case ParseStatus.SyntaxError:
@@ -124,29 +126,223 @@ public static class Diagnostics
                     ? ExactExpectedSymbols(grammar, result.LalrStack)
                     : ExpectedSymbols(grammar, result.LalrState);
                 var names = expected.Select(s => SymbolName(grammar, s)).ToList();
+                expectedNames = expected.Select(grammar.NameOf).ToList();
                 message = names.Count == 0 ? $"unexpected {found}" : $"expected {List(names)}, found {found}";
                 label = names.Count == 1 ? $"expected {names[0]} here" : shown is not null ? "unexpected token" : "unexpected end of input";
+                code = "syntax-error";
                 break;
             case ParseStatus.LexicalError:
-                (message, label) = ($"unexpected character {shown ?? "end of input"}", "not recognised");
+                (message, label, code) = ($"unexpected character {shown ?? "end of input"}", "not recognised", "lexical-error");
                 break;
             case ParseStatus.TokenError:
-                (message, label) = ($"invalid token {shown ?? "end of input"}", "invalid token");
+                (message, label, code) = ($"invalid token {shown ?? "end of input"}", "invalid token", "tokenizer-error");
                 break;
             default:
-                (message, label) = ("unterminated comment", "comment starts here");
+                (message, label, code) = ("unterminated comment", "comment starts here", "comment-error");
                 break;
         }
 
         if (token is null)
         {
-            return $"error: {message}";
+            return new Diagnostic("error", code, message, null, sourceName, null, null, expectedNames);
         }
 
-        var lines = new List<string> { $"error: {message}" };
-        lines.AddRange(Snippet(text.Span, token.Line, token.Column, data?.Length ?? 0, label, sourceName));
+        var where = new SourceRange(new Position(token.Offset, token.Line, token.Column),
+            new Position(token.EndOffset, token.EndLine, token.EndColumn));
+        return new Diagnostic("error", code, message, label, sourceName, where,
+            new Found(grammar.NameOf(token.Symbol), data is { } units ? WellFormed(units.Span) : null), expectedNames);
+    }
+
+    /// <summary>Every error of a parse: the recovered errors in input order, or the single error, or an empty list.</summary>
+    public static IReadOnlyList<Diagnostic> DiagnoseAll(Grammar grammar, ParseResult result, string sourceName = "<input>")
+    {
+        IEnumerable<ParseResult> results = result.Errors.Count > 0 ? result.Errors : [result];
+        return results.Select(r => Diagnose(grammar, r, sourceName)).OfType<Diagnostic>().ToList();
+    }
+
+    /// <summary>Render step: the compiler-style message of a diagnostic; <paramref name="text"/> is the parsed input.</summary>
+    public static string RenderText(Diagnostic diagnostic, Utf16Text text)
+    {
+        string head = $"{diagnostic.Severity}: {diagnostic.Message}";
+        if (diagnostic.Range is not { } where)
+        {
+            return head;
+        }
+
+        var lines = new List<string> { head };
+        lines.AddRange(Snippet(text.Span, where.Start.Line, where.Start.Column, where.End.Offset - where.Start.Offset,
+            diagnostic.Label ?? "", diagnostic.Source));
         return string.Join('\n', lines);
     }
+
+    /// <summary>Multi-line message for a failed parse, null when it was accepted: RenderText(Diagnose(...)).</summary>
+    public static string? FormatError(Grammar grammar, ParseResult result, Utf16Text text, string sourceName = "<input>")
+    {
+        Diagnostic? diagnostic = Diagnose(grammar, result, sourceName);
+        return diagnostic is null ? null : RenderText(diagnostic, text);
+    }
+
+    /// <summary>The units as a string, a lone surrogate replaced by U+FFFD.</summary>
+    private static string WellFormed(ReadOnlySpan<char> data)
+    {
+        var out_ = new StringBuilder();
+        for (int i = 0; i < data.Length; i++)
+        {
+            char u = data[i];
+            if (char.IsHighSurrogate(u) && i + 1 < data.Length && char.IsLowSurrogate(data[i + 1]))
+            {
+                out_.Append(u).Append(data[++i]);
+            }
+            else
+            {
+                out_.Append(char.IsSurrogate(u) ? '\uFFFD' : u);
+            }
+        }
+
+        return out_.ToString();
+    }
+
+    // ---- JSON and LSP: one writer, so the output is byte-identical in every language ----
+
+    private sealed class Obj : List<KeyValuePair<string, object?>>
+    {
+        public Obj Add(string key, object? value)
+        {
+            Add(new KeyValuePair<string, object?>(key, value));
+            return this;
+        }
+    }
+
+    private static void Escape(StringBuilder out_, string text)
+    {
+        out_.Append('"');
+        foreach (char c in text)
+        {
+            switch (c)
+            {
+                case '"': out_.Append("\\\""); break;
+                case '\\': out_.Append("\\\\"); break;
+                case '\b': out_.Append("\\b"); break;
+                case '\t': out_.Append("\\t"); break;
+                case '\n': out_.Append("\\n"); break;
+                case '\f': out_.Append("\\f"); break;
+                case '\r': out_.Append("\\r"); break;
+                default:
+                    if (c < 0x20)
+                    {
+                        out_.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        out_.Append(c);
+                    }
+
+                    break;
+            }
+        }
+
+        out_.Append('"');
+    }
+
+    /// <summary>Values: null, int, string, Obj (an ordered object) and IReadOnlyList of values (an array).</summary>
+    private static void Dump(StringBuilder out_, object? value, bool pretty, int level)
+    {
+        switch (value)
+        {
+            case null: out_.Append("null"); return;
+            case int number: out_.Append(number.ToString(CultureInfo.InvariantCulture)); return;
+            case string text: Escape(out_, text); return;
+        }
+
+        bool isObject = value is Obj;
+        List<object?> items = isObject ? ((Obj)value).Cast<object?>().ToList() : ((System.Collections.IEnumerable)value).Cast<object?>().ToList();
+        out_.Append(isObject ? '{' : '[');
+        if (items.Count == 0)
+        {
+            out_.Append(isObject ? '}' : ']');
+            return;
+        }
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (i > 0)
+            {
+                out_.Append(',');
+            }
+
+            if (pretty)
+            {
+                out_.Append('\n').Append(' ', 2 * (level + 1));
+            }
+
+            if (isObject)
+            {
+                var entry = (KeyValuePair<string, object?>)items[i]!;
+                Escape(out_, entry.Key);
+                out_.Append(pretty ? ": " : ":");
+                Dump(out_, entry.Value, pretty, level + 1);
+            }
+            else
+            {
+                Dump(out_, items[i], pretty, level + 1);
+            }
+        }
+
+        if (pretty)
+        {
+            out_.Append('\n').Append(' ', 2 * level);
+        }
+
+        out_.Append(isObject ? '}' : ']');
+    }
+
+    private static string Dump(object? value, bool pretty)
+    {
+        var out_ = new StringBuilder();
+        Dump(out_, value, pretty, 0);
+        return out_.ToString();
+    }
+
+    private static Obj PositionObject(Position p) => new Obj().Add("offset", p.Offset).Add("line", p.Line).Add("column", p.Column);
+
+    private static Obj? FoundObject(Found? f) => f is null ? null : new Obj().Add("symbol", f.Symbol).Add("text", f.Text);
+
+    private static Obj JsonObject(Diagnostic d) => new Obj()
+        .Add("severity", d.Severity).Add("code", d.Code).Add("message", d.Message).Add("label", d.Label)
+        .Add("source", d.Source)
+        .Add("range", d.Range is null ? null : new Obj().Add("start", PositionObject(d.Range.Start)).Add("end", PositionObject(d.Range.End)))
+        .Add("found", FoundObject(d.Found)).Add("expected", d.Expected.ToList());
+
+    private static Obj LspObject(Diagnostic d, string tool)
+    {
+        Obj start = new Obj().Add("line", 0).Add("character", 0);
+        Obj end = new Obj().Add("line", 0).Add("character", 0);
+        if (d.Range is { } r)
+        {
+            start = new Obj().Add("line", r.Start.Line - 1).Add("character", r.Start.Column - 1);
+            end = new Obj().Add("line", r.End.Line - 1).Add("character", r.End.Column - 1);
+        }
+
+        return new Obj().Add("range", new Obj().Add("start", start).Add("end", end)).Add("severity", 1).Add("code", d.Code)
+            .Add("source", tool).Add("message", d.Message)
+            .Add("data", new Obj().Add("file", d.Source).Add("label", d.Label).Add("found", FoundObject(d.Found))
+                .Add("expected", d.Expected.ToList()));
+    }
+
+    /// <summary>One diagnostic as a JSON object: severity code message label source range found expected.</summary>
+    public static string RenderJson(Diagnostic diagnostic, bool pretty = false) => Dump(JsonObject(diagnostic), pretty);
+
+    /// <summary>A JSON array of <see cref="RenderJson"/> objects (<c>[]</c> for none).</summary>
+    public static string RenderJsonList(IEnumerable<Diagnostic> diagnostics, bool pretty = false) =>
+        Dump(diagnostics.Select(JsonObject).Cast<object?>().ToList(), pretty);
+
+    /// <summary>One diagnostic as a Language Server Protocol Diagnostic object (0-based range, severity 1 = Error).</summary>
+    public static string RenderLsp(Diagnostic diagnostic, bool pretty = false, string tool = "kessels-gold") =>
+        Dump(LspObject(diagnostic, tool), pretty);
+
+    /// <summary>The <c>diagnostics</c> array of textDocument/publishDiagnostics.</summary>
+    public static string RenderLspList(IEnumerable<Diagnostic> diagnostics, bool pretty = false, string tool = "kessels-gold") =>
+        Dump(diagnostics.Select(d => LspObject(d, tool)).Cast<object?>().ToList(), pretty);
 
     private static string SymbolName(Grammar grammar, int symbol) =>
         grammar.KindOf(symbol) == SymbolKind.Eof ? "end of input" : $"`{grammar.NameOf(symbol)}`";

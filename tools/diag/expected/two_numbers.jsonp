@@ -1,0 +1,30 @@
+{
+  "severity": "error",
+  "code": "syntax-error",
+  "message": "expected `+`, `-`, `*`, `/` or end of input, found `2`",
+  "label": "unexpected token",
+  "source": "two_numbers.input",
+  "range": {
+    "start": {
+      "offset": 2,
+      "line": 1,
+      "column": 3
+    },
+    "end": {
+      "offset": 3,
+      "line": 1,
+      "column": 4
+    }
+  },
+  "found": {
+    "symbol": "Number",
+    "text": "2"
+  },
+  "expected": [
+    "+",
+    "-",
+    "*",
+    "/",
+    "EOF"
+  ]
+}
