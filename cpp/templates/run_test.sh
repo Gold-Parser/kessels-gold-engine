@@ -10,7 +10,7 @@ cxx="${CXX:-g++}"
 "$cxx" -std=c++20 -O1 -Wall -Wextra -Wpedantic -Werror -I"$root/cpp/include" -I"$work" "$work/Calc.cpp" "$root"/cpp/src/*.cpp -o "$work/calc" >"$work/build.log" 2>&1 || { head -30 "$work/build.log"; echo "FAIL cpp templates (build)"; exit 1; }
 # typed AST + tree utilities
 expand "C++ - Kessels - Engine ast.hpp.pgt" Calc_ast.hpp || { echo "FAIL cpp templates (expand ast)"; exit 1; }
-python3 "$pgt/pgt_expand.py" "$here/C++ - Kessels - Engine grammar.hpp.pgt" "$pgt/stmts_grammar.json" "$work/Stmts_grammar.hpp" || { echo "FAIL cpp templates (expand stmts)"; exit 1; }
+python3 "$pgt/pgt_expand.py" "$here/C++ - Kessels - Engine grammar.hpp.pgt" "$pgt/stmts_grammar.json" "$work/Stmts_grammar.hpp" && python3 "$pgt/pgt_expand.py" "$here/C++ - Kessels - Engine grammar.hpp.pgt" "$pgt/kw_grammar.json" "$work/Kw_grammar.hpp" || { echo "FAIL cpp templates (expand stmts)"; exit 1; }
 cp "$here/recover_test.cpp" "$work/"
 "$cxx" -std=c++20 -O1 -Wall -Wextra -Wpedantic -Werror -I"$root/cpp/include" -I"$work" "$work/recover_test.cpp" "$root"/cpp/src/*.cpp -o "$work/recover_test" >"$work/build-rec.log" 2>&1 || { head -30 "$work/build-rec.log"; echo "FAIL cpp templates (build recover)"; exit 1; }
 cp "$here/ast_test.cpp" "$work/"

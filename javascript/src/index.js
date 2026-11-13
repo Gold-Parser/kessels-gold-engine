@@ -19,6 +19,6 @@ export { Lexer } from './Lexer.js';
 export { LexStatus } from './LexStatus.js';
 export { Parser } from './Parser.js';
 export {
-  diagnose, diagnoseAll, exactExpectedSymbols, expectedSymbols, formatError, formatErrors, renderJson, renderJsonList,
+  diagnose, diagnoseAll, didYouMean, editDistance, exactExpectedSymbols, expectedSymbols, formatError, formatErrors, lexesAs, renderJson, renderJsonList,
   renderLsp, renderLspList, renderText,
 } from './diagnostics.js';

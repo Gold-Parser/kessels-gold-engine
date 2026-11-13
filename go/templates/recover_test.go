@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"rectest/kw"
+
 	g "github.com/kessels/goldengine"
 	"github.com/kessels/goldengine/tree"
 )
@@ -65,5 +67,35 @@ func main() {
 		fmt.Println("unknown sync token: rejected")
 	} else {
 		fmt.Println("unknown sync token: accepted (wrong)")
+	}
+
+	// "did you mean": the Kw grammar has keywords next to an identifier class (see tools/pgt/make_kw_grammar.py)
+	kwGrammar := kw.NewKwGrammar()
+	kwParser := g.NewParser(kwGrammar)
+	hintCases := []string{
+		"if x thne y = 1;",
+		"while x dp y = 1;",
+		"if x THEN y = 1;",
+		"if x thn y = 1;",
+		"if x thenn y = 1;",
+		"if x qqqq y = 1;",
+		"if x then;",
+		"print 1",
+		"while x d y = 1;",
+		"pritn 1;",
+		"print if;",
+		"if x then y = 1; while (x dooo",
+	}
+	for i, source := range hintCases {
+		text := g.NewUtf16TextFromString(source)
+		result := kwParser.Parse(text, g.ParserOptions{TrimReductions: true})
+		diagnostic := g.Diagnose(kwGrammar, result, "input.txt")
+		fmt.Printf("== hint %d: %s ==\n", i+1, source)
+		fmt.Println(g.RenderText(diagnostic, text))
+		fmt.Println("json:")
+		fmt.Println(g.RenderJSON(diagnostic, false))
+		fmt.Println("lsp:")
+		fmt.Println(g.RenderLSP(diagnostic, false, "kessels-gold"))
+		fmt.Println()
 	}
 }

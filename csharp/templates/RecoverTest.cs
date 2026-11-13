@@ -56,6 +56,37 @@ internal static class RecoverTest
         {
             Console.Write("unknown sync token: rejected\n");
         }
+
+        // "did you mean": the Kw grammar has keywords next to an identifier class (see tools/pgt/make_kw_grammar.py)
+        Grammar kw = KwGrammar.Create();
+        string[] hintCases =
+        [
+            "if x thne y = 1;",
+            "while x dp y = 1;",
+            "if x THEN y = 1;",
+            "if x thn y = 1;",
+            "if x thenn y = 1;",
+            "if x qqqq y = 1;",
+            "if x then;",
+            "print 1",
+            "while x d y = 1;",
+            "pritn 1;",
+            "print if;",
+            "if x then y = 1; while (x dooo",
+        ];
+        number = 0;
+        foreach (string source in hintCases)
+        {
+            number++;
+            var text = Utf16Text.FromString(source);
+            var result = new Parser(kw).Parse(text, new ParserOptions(true));
+            Diagnostic diagnostic = Diagnostics.Diagnose(kw, result, "input.txt")!;
+            Console.Write($"== hint {number}: {source} ==\n");
+            Console.Write($"{Diagnostics.RenderText(diagnostic, text)}\n");
+            Console.Write($"json:\n{Diagnostics.RenderJson(diagnostic)}\n");
+            Console.Write($"lsp:\n{Diagnostics.RenderLsp(diagnostic)}\n\n");
+        }
+
         return 0;
     }
 }

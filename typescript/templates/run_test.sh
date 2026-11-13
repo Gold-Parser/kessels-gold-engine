@@ -14,7 +14,7 @@ cat > "$work/tsconfig.json" <<'JSON'
 JSON
 expand "TypeScript - Kessels - Engine ast.ts.pgt" CalcAst.ts || { echo "FAIL typescript templates (expand ast)"; exit 1; }
 cp "$here/ast_test.ts" "$here/recover_test.ts" "$work/"
-python3 "$pgt/pgt_expand.py" "$here/TypeScript - Kessels - Engine grammar.ts.pgt" "$pgt/stmts_grammar.json" "$work/StmtsGrammar.ts" || { echo "FAIL typescript templates (expand stmts)"; exit 1; }
+python3 "$pgt/pgt_expand.py" "$here/TypeScript - Kessels - Engine grammar.ts.pgt" "$pgt/stmts_grammar.json" "$work/StmtsGrammar.ts" && python3 "$pgt/pgt_expand.py" "$here/TypeScript - Kessels - Engine grammar.ts.pgt" "$pgt/kw_grammar.json" "$work/KwGrammar.ts" || { echo "FAIL typescript templates (expand stmts)"; exit 1; }
 echo '{"type":"module","private":true}' > "$work/package.json"
 (cd "$work" && npm install --no-audit --no-fund --silent typescript @types/node >/dev/null 2>&1; npx --no-install tsc) || { echo "FAIL typescript templates (tsc)"; exit 1; }
 # runtime resolution of the bare specifier: out/node_modules/kessels-gold-engine -> compiled engine

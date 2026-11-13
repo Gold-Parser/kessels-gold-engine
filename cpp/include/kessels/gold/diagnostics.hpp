@@ -42,6 +42,14 @@ struct Found {
     bool operator==(const Found&) const = default;
 };
 
+/// A suggestion: kind is "did-you-mean"; replacement would replace the diagnostic's range.
+struct Hint {
+    std::string kind;
+    std::string message;
+    std::string replacement;
+    bool operator==(const Hint&) const = default;
+};
+
 /// Structured error (see docs/DIAGNOSTICS.md): the data step of format_error. range, found and label are
 /// std::nullopt without a token; expected holds terminal names (EOF is "EOF") and is empty unless the error is a
 /// syntax error. code is syntax-error, lexical-error, tokenizer-error, comment-error or memory-error.
@@ -54,7 +62,23 @@ struct Diagnostic {
     std::optional<Range> range;
     std::optional<Found> found;
     std::vector<std::string> expected;
+    std::vector<Hint> hints;  ///< suggestions such as "did you mean"
 };
+
+/// Optimal-string-alignment (Damerau-Levenshtein) distance of two UTF-16 strings, ASCII case-insensitive: insertions,
+/// deletions, substitutions and swaps of two neighbouring units each cost 1.
+[[nodiscard]] int edit_distance(std::u16string_view left, std::u16string_view right);
+
+/// Does the grammar's DFA read exactly `units` as one token of `symbol`? True for a keyword spelled as its terminal's
+/// name, false for a class such as Number whose name is not text it matches.
+[[nodiscard]] bool lexes_as(const Grammar& grammar, int symbol, std::u16string_view units);
+
+/// The expected keyword closest to a misspelled word, or std::nullopt. Candidates are the expected terminals whose name
+/// is a word that the grammar's own DFA reads back as that terminal (so `then`, not `Number`); the found text must be
+/// a word of 2 to 64 units that is not itself a keyword spelled correctly. The distance must not exceed
+/// max(1, max(found length, candidate length) / 3); the nearest wins, the first in index order on a tie.
+[[nodiscard]] std::optional<Hint> did_you_mean(const Grammar& grammar, int found_symbol, std::u16string_view found,
+                                               const std::vector<int>& expected);
 
 /// Data step of format_error: the Diagnostic of a failed parse, std::nullopt when it was accepted. Needs no source text.
 [[nodiscard]] std::optional<Diagnostic> diagnose(const Grammar& grammar, const ParseResult& result,

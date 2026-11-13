@@ -16,8 +16,8 @@ export { LexStatus } from './LexStatus.js';
 export { Parser } from './Parser.js';
 export type { ParserOptions } from './Parser.js';
 export {
-  diagnose, diagnoseAll, exactExpectedSymbols, expectedSymbols, formatError, formatErrors, renderJson, renderJsonList,
+  diagnose, diagnoseAll, didYouMean, editDistance, exactExpectedSymbols, expectedSymbols, formatError, formatErrors, lexesAs, renderJson, renderJsonList,
   renderLsp, renderLspList, renderText,
 } from './diagnostics.js';
-export type { Diagnostic, Found, Position, Range } from './diagnostics.js';
+export type { Diagnostic, Found, Hint, Position, Range } from './diagnostics.js';
 export { FlatTables } from './FlatTables.js';

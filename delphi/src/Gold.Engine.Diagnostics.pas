@@ -38,6 +38,12 @@ type
     HasText: Boolean;
   end;
 
+  { A suggestion: Kind is 'did-you-mean'; Replacement would replace the diagnostic's range. }
+  THint = record
+    Kind, Message, Replacement: UnicodeString;
+  end;
+  THintArray = array of THint;
+
   { Structured error (see docs/DIAGNOSTICS.md): the data step of FormatError. Range, Found and Caption (the label)
     exist only when HasRange / HasFound / HasCaption; Expected holds terminal names (EOF is 'EOF') and is empty
     unless the error is a syntax error. Code is syntax-error, lexical-error, tokenizer-error, comment-error or
@@ -52,9 +58,25 @@ type
     HasFound: Boolean;
     Found: TDiagFound;
     Expected: TNameArray;
+    Hints: THintArray; { suggestions such as "did you mean" }
   end;
 
   TDiagnosticArray = array of TDiagnostic;
+
+{ Optimal-string-alignment (Damerau-Levenshtein) distance of two UTF-16 strings, ASCII case-insensitive: insertions,
+  deletions, substitutions and swaps of two neighbouring units each cost 1. }
+function EditDistance(const ALeft, ARight: UnicodeString): Integer;
+
+{ Does the grammar's DFA read exactly AUnits as one token of ASymbol? True for a keyword spelled as its terminal's
+  name, false for a class such as Number whose name is not text it matches. }
+function LexesAs(AGrammar: TGrammar; ASymbol: Integer; const AUnits: UnicodeString): Boolean;
+
+{ The expected keyword closest to a misspelled word (False when there is none). Candidates are the expected terminals
+  whose name is a word that the grammar's own DFA reads back as that terminal (so then, not Number); the found text
+  must be a word of 2 to 64 units that is not itself a keyword spelled correctly. The distance must not exceed
+  max(1, max(found length, candidate length) div 3); the nearest wins, the first in index order on a tie. }
+function DidYouMean(AGrammar: TGrammar; AFoundSymbol: Integer; const AFound: UnicodeString;
+  const AExpected: TIntArray; out AHint: THint): Boolean;
 
 { Data step of FormatError: False when the parse was accepted, else the Diagnostic of the failure. Needs no source text. }
 function Diagnose(AGrammar: TGrammar; AResult: TParseResult; const ASourceName: UnicodeString;
@@ -323,6 +345,149 @@ begin
     Pad + ' | ' + StringOfChar(' ', Offset) + StringOfChar('^', Span) + ' ' + ALabel;
 end;
 
+const
+  MaxSuggestUnits = 64;
+
+function Fold(AUnit: Word): Word;
+begin
+  if (AUnit >= 65) and (AUnit <= 90) then
+    Result := AUnit + 32
+  else
+    Result := AUnit;
+end;
+
+{ ASCII letters, digits and _, not starting with a digit. }
+function WordLike(const AUnits: UnicodeString): Boolean;
+var
+  I: Integer;
+  U: Word;
+begin
+  Result := False;
+  if System.Length(AUnits) = 0 then
+    Exit;
+  U := Ord(AUnits[1]);
+  if (U >= 48) and (U <= 57) then
+    Exit;
+  for I := 1 to System.Length(AUnits) do
+  begin
+    U := Ord(AUnits[I]);
+    if not (((U >= 65) and (U <= 90)) or ((U >= 97) and (U <= 122)) or ((U >= 48) and (U <= 57)) or (U = 95)) then
+      Exit;
+  end;
+  Result := True;
+end;
+
+function EditDistance(const ALeft, ARight: UnicodeString): Integer;
+var
+  N, M, I, J, Cost, Best: Integer;
+  Previous2, Previous, Row: array of Integer;
+begin
+  N := System.Length(ALeft);
+  M := System.Length(ARight);
+  SetLength(Previous2, M + 1);
+  SetLength(Previous, M + 1);
+  SetLength(Row, M + 1);
+  for J := 0 to M do
+    Previous[J] := J;
+  for I := 1 to N do
+  begin
+    Row[0] := I;
+    for J := 1 to M do
+    begin
+      if Fold(Ord(ALeft[I])) = Fold(Ord(ARight[J])) then
+        Cost := 0
+      else
+        Cost := 1;
+      Best := Previous[J] + 1;
+      if Row[J - 1] + 1 < Best then
+        Best := Row[J - 1] + 1;
+      if Previous[J - 1] + Cost < Best then
+        Best := Previous[J - 1] + Cost;
+      if (I > 1) and (J > 1) and (Fold(Ord(ALeft[I])) = Fold(Ord(ARight[J - 1]))) and
+         (Fold(Ord(ALeft[I - 1])) = Fold(Ord(ARight[J]))) and (Previous2[J - 2] + 1 < Best) then
+        Best := Previous2[J - 2] + 1;
+      Row[J] := Best;
+    end;
+    Previous2 := Copy(Previous);
+    Previous := Copy(Row);
+  end;
+  Result := Previous[M];
+end;
+
+function LexesAs(AGrammar: TGrammar; ASymbol: Integer; const AUnits: UnicodeString): Boolean;
+var
+  State, Next, I, E, K: Integer;
+  Edge: TDfaEdge;
+begin
+  Result := False;
+  State := AGrammar.InitialDfaState;
+  for I := 1 to System.Length(AUnits) do
+  begin
+    Next := -1;
+    for E := 0 to High(AGrammar.DfaStates[State].Edges) do
+    begin
+      Edge := AGrammar.DfaStates[State].Edges[E];
+      for K := 0 to High(Edge.CharacterSet) do
+        if Edge.CharacterSet[K] = AUnits[I] then
+        begin
+          Next := Edge.TargetState;
+          Break;
+        end;
+      if Next >= 0 then
+        Break;
+    end;
+    if Next < 0 then
+      Exit;
+    State := Next;
+  end;
+  Result := AGrammar.DfaStates[State].AcceptSymbol = ASymbol;
+end;
+
+function DidYouMean(AGrammar: TGrammar; AFoundSymbol: Integer; const AFound: UnicodeString;
+  const AExpected: TIntArray; out AHint: THint): Boolean;
+var
+  I, Symbol, Distance, BestDistance, Limit: Integer;
+  Name, BestName: UnicodeString;
+begin
+  Result := False;
+  AHint := Default(THint);
+  if (System.Length(AFound) < 2) or (System.Length(AFound) > MaxSuggestUnits) or not WordLike(AFound) then
+    Exit;
+  if AGrammar.Symbols[AFoundSymbol].Name = AFound then
+    Exit; { a keyword spelled correctly, just in the wrong place }
+  BestDistance := -1;
+  BestName := '';
+  for I := 0 to High(AExpected) do
+  begin
+    Symbol := AExpected[I];
+    if (AGrammar.Symbols[Symbol].Kind <> skTerminal) or (Symbol = AFoundSymbol) then
+      Continue;
+    Name := AGrammar.Symbols[Symbol].Name;
+    if (System.Length(Name) < 2) or not WordLike(Name) or not LexesAs(AGrammar, Symbol, Name) then
+      Continue;
+    Distance := EditDistance(AFound, Name);
+    Limit := System.Length(AFound);
+    if System.Length(Name) > Limit then
+      Limit := System.Length(Name);
+    Limit := Limit div 3;
+    if Limit < 1 then
+      Limit := 1;
+    if ((Distance = 0) and (Name = AFound)) or (Distance > Limit) then
+      Continue;
+    if (BestDistance < 0) or (Distance < BestDistance) then
+    begin
+      BestDistance := Distance;
+      BestName := Name;
+    end;
+  end;
+  if BestDistance < 0 then
+    Exit;
+  AHint.Kind := 'did-you-mean';
+  AHint.Message := 'did you mean `' + BestName + '`?';
+  AHint.Replacement := BestName;
+  Result := True;
+end;
+
 function WellFormed(const AData: TTextSlice): UnicodeString;
 var
   I: Integer;
@@ -357,6 +522,8 @@ var
   Expected: TIntArray;
   HasData: Boolean;
   I: Integer;
+  FoundUnits: UnicodeString;
+  Hint: THint;
 begin
   Result := False;
   ADiagnostic := Default(TDiagnostic);
@@ -441,6 +608,17 @@ begin
   ADiagnostic.Found.HasText := HasData;
   if HasData then
     ADiagnostic.Found.Text := WellFormed(Token.Data);
+  if HasData and (AResult.Status = psSyntaxError) then
+  begin
+    FoundUnits := '';
+    for I := 0 to Token.Data.Count - 1 do
+      FoundUnits := FoundUnits + Token.Data.Start[I];
+    if DidYouMean(AGrammar, Token.Symbol, FoundUnits, Expected, Hint) then
+    begin
+      SetLength(ADiagnostic.Hints, 1);
+      ADiagnostic.Hints[0] := Hint;
+    end;
+  end;
 end;
 
 function DiagnoseAll(AGrammar: TGrammar; AResult: TParseResult; const ASourceName: UnicodeString): TDiagnosticArray;
@@ -467,12 +645,17 @@ begin
 end;
 
 function RenderText(const ADiagnostic: TDiagnostic; AText: TUtf16Text): UnicodeString;
+var
+  I: Integer;
 begin
   Result := ADiagnostic.Severity + ': ' + ADiagnostic.Message;
   if not ADiagnostic.HasRange then
     Exit;
   Result := Result + #10 + Snippet(AText, ADiagnostic.Range.Start.Line, ADiagnostic.Range.Start.Column,
     ADiagnostic.Range.Stop.Offset - ADiagnostic.Range.Start.Offset, ADiagnostic.Caption, ADiagnostic.Source);
+  for I := 0 to High(ADiagnostic.Hints) do
+    Result := Result + #10 + StringOfChar(' ', System.Length(UnicodeString(IntToStr(ADiagnostic.Range.Start.Line)))) +
+      ' = help: ' + ADiagnostic.Hints[I].Message;
 end;
 
 function FormatError(AGrammar: TGrammar; AResult: TParseResult; AText: TUtf16Text;
@@ -672,6 +855,22 @@ begin
   W.EndArray;
 end;
 
+procedure WriteHints(W: TJsonWriter; const D: TDiagnostic);
+var
+  I: Integer;
+begin
+  W.BeginArray;
+  for I := 0 to High(D.Hints) do
+  begin
+    W.BeginObject;
+    W.Key('kind'); W.Str(D.Hints[I].Kind);
+    W.Key('message'); W.Str(D.Hints[I].Message);
+    W.Key('replacement'); W.Str(D.Hints[I].Replacement);
+    W.EndObject;
+  end;
+  W.EndArray;
+end;
+
 procedure WriteJsonObject(W: TJsonWriter; const D: TDiagnostic);
 begin
   W.BeginObject;
@@ -692,6 +891,7 @@ begin
     W.Null;
   W.Key('found'); WriteFound(W, D);
   W.Key('expected'); WriteExpected(W, D);
+  W.Key('hints'); WriteHints(W, D);
   W.EndObject;
 end;
 
@@ -729,6 +929,7 @@ begin
   W.Key('label'); W.OptStr(D.HasCaption, D.Caption);
   W.Key('found'); WriteFound(W, D);
   W.Key('expected'); WriteExpected(W, D);
+  W.Key('hints'); WriteHints(W, D);
   W.EndObject;
   W.EndObject;
 end;

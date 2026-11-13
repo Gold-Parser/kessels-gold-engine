@@ -40,28 +40,29 @@ render_json_list(all) / render_lsp_list(all)      # arrays; the LSP array is `di
 | `range` | `start`/`end`, each `{offset, line, column}`; null without a token. `offset` is a UTF-16 unit index; `line` and `column` are 1-based; `end` is exclusive. It is the offending token's extent |
 | `found` | `{symbol, text}`: the grammar symbol name and the token text (null at the end of input; lone surrogates become U+FFFD); null without a token |
 | `expected` | the grammar's terminal names in index order with `"EOF"` last — raw names, not the backticked display form. Empty unless the error is a syntax error |
+| `hints` | suggestions, see [Hints and "did you mean"](#hints-and-did-you-mean): a list of `{kind, message, replacement}`, usually empty |
 
 A memory error has no range, found or label.
 
 ### JSON
-Fixed key order: `severity code message label source range found expected`. Compact has no spaces; pretty is the layout of
+Fixed key order: `severity code message label source range found expected hints` (a hint is `kind message replacement`). Compact has no spaces; pretty is the layout of
 `JSON.stringify(value, null, 2)` (empty arrays are `[]`). Only `" \ \b \f \n \r \t` and the other control
 characters (`\u00xx`, lowercase) are escaped; everything else is raw UTF-8. Each port has its own tiny writer, so there is
 no JSON library dependency.
 
 ```json
-{"severity":"error","code":"syntax-error","message":"expected `Number`, `-` or `(`, found `+`","label":"unexpected token","source":"crlf.input","range":{"start":{"offset":5,"line":2,"column":1},"end":{"offset":6,"line":2,"column":2}},"found":{"symbol":"+","text":"+"},"expected":["Number","-","("]}
+{"severity":"error","code":"syntax-error","message":"expected `Number`, `-` or `(`, found `+`","label":"unexpected token","source":"crlf.input","range":{"start":{"offset":5,"line":2,"column":1},"end":{"offset":6,"line":2,"column":2}},"found":{"symbol":"+","text":"+"},"expected":["Number","-","("],"hints":[]}
 ```
 
 ### LSP
 `render_lsp` produces a [`Diagnostic`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#diagnostic):
 `range` with 0-based `line`/`character` (UTF-16 units, which is what the columns are), `severity` 1 (Error), `code`,
 `source` (default `"kessels-gold"`, a parameter) and `message`. What LSP has no field for goes in `data`:
-`{file, label, found, expected}`. A diagnostic without a range gets `0:0`–`0:0`. `render_lsp_list` is the array to put in
+`{file, label, found, expected, hints}`. A diagnostic without a range gets `0:0`–`0:0`. `render_lsp_list` is the array to put in
 `textDocument/publishDiagnostics`.
 
 ```json
-{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number`, `-` or `(`, found `+`","data":{"file":"crlf.input","label":"unexpected token","found":{"symbol":"+","text":"+"},"expected":["Number","-","("]}}
+{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number`, `-` or `(`, found `+`","data":{"file":"crlf.input","label":"unexpected token","found":{"symbol":"+","text":"+"},"expected":["Number","-","("],"hints":[]}}
 ```
 
 ## API (names follow each language's conventions)
@@ -128,12 +129,53 @@ The generated interpreter skeletons (`templates/`) accept `--pretty` (= `--diagn
 `--diagnostics=text|json|json-pretty|lsp` to choose the renderer; the JSON and LSP forms are one line (pretty: indented)
 on stdout, exit status 1. Without a flag they print the original one-line messages of the C template.
 
+## Hints and "did you mean"
+When the parser stops at a word that is *almost* a keyword the grammar expects there, the diagnostic carries a hint:
+
+```
+error: expected `then` or `+`, found `thne`
+ --> input.txt:1:6
+  |
+1 | if x thne y = 1;
+  |      ^^^^ unexpected token
+  = help: did you mean `then`?
+```
+
+```json
+"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]
+```
+
+`kind` is `did-you-mean`, `message` is the sentence shown to a person and `replacement` is the text that would replace the
+diagnostic's `range` (a quick-fix for an editor). In JSON/LSP it is in `hints` (LSP: `data.hints`); the text renderer
+prints one ` = help:` line per hint under the underline, in the gutter of the error line.
+
+How the suggestion is chosen (`did_you_mean(grammar, found_symbol, found_units, expected)`, public in every port together
+with `edit_distance` and `lexes_as`):
+* Only for a **syntax error at a token with text**. The found text must be a word (ASCII letters, digits and `_`, not
+  starting with a digit) of 2 to 64 UTF-16 units, and not itself a keyword spelled correctly (`print if;` is a misplaced
+  keyword, not a typo).
+* Candidates are the terminals in the `expected` list whose **name is a word that the grammar's own DFA reads back as that
+  terminal**: `then` qualifies, the class `Number` does not (it lexes as an identifier), so class names are never
+  suggested. A name that happens to match its own pattern, such as an identifier class called `Id`, is skipped when
+  the found token already is that class, and is excluded by the "keyword spelled correctly" rule otherwise.
+* Distance is the optimal-string-alignment (Damerau-Levenshtein) distance on UTF-16 units: insert, delete, substitute or swap
+  two neighbours, each 1. ASCII letters compare case-insensitively, so `THEN` is distance 0 from `then` (and is suggested
+  because it is not spelled the same).
+* The distance must not exceed `max(1, max(len(found), len(candidate)) / 3)` (integer division); the nearest candidate
+  wins, the first in terminal index order on a tie. At most one hint per diagnostic.
+
+Known limits: the error is reported at the first token the parser cannot accept. A misspelled keyword that is itself a
+valid identifier (`pritn 1;` at the start of a statement) parses as an identifier, so the error shows up one token later
+and there is nothing to suggest (`tools/pgt/recover_expected.txt`, hint case 10). The match uses terminal *names*, so a
+grammar whose keyword terminals are named differently from their text gets no suggestions for them. No hint is made for
+punctuation or for a missing token.
+
 ## Tests
 `tools/diag/check.sh` runs a generated interpreter over `tools/diag/cases` four times (`--pretty`, `--diagnostics=json`,
 `--diagnostics=json-pretty`, `--diagnostics=lsp`) and compares with `tools/diag/expected/<case>.{out,json,jsonp,lsp}`;
 every language's `templates/run_test.sh` calls it. The cases include JSON escaping (`quote`, `backslash`, `ctrl`),
 non-ASCII (`unicode`) and a lone surrogate (`astral`, an emoji that the lexer reports one UTF-16 unit at a time).
-The recovery oracle `tools/pgt/recover_expected.txt` also contains the `json:` and `lsp:` list renderings of every
+The hint cases run on the keyword grammar `tools/pgt/kw_grammar.json` (`make_kw_grammar.py`: SLR(1) tables and a DFA with keywords next to an identifier class); they are the last section of every language's recovery test and of `tools/pgt/recover_expected.txt`. That oracle also contains the `json:` and `lsp:` list renderings of every
 recovered error set. The expected files were recorded with the Python implementation and checked by hand.
 
 ## Limits
@@ -144,6 +186,6 @@ recovered error set. The expected files were recorded with the Python implementa
   dry run on the pre-reduction stack fixes both (`tools/diag/cases/{paren_eof,paren_two,mult_eof,unclosed,two_numbers}`).
 * Cost: one dry run per terminal, only when a message is built, with a linear action scan per step; fine for error paths,
   not meant for per-keystroke use on huge grammars.
-* No "did you mean" suggestions and no fix-it hints beyond the single-expected-token label.
+* Hints: only "did you mean" for keywords (above); no suggestions for missing or extra punctuation.
 * The comment-error and >6-expected paths are unit-tested only in the Python reference (`python/tests`); the other ports
   share the renderer line by line and are tested end to end on the Calc grammar.

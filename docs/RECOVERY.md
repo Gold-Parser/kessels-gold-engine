@@ -82,6 +82,8 @@ that only knows the old single-error result keeps working. Without recovery `err
 
 ## Tests
 
+`tools/pgt/make_kw_grammar.py` does the same for the keyword grammar used by the "did you mean" tests (`docs/DIAGNOSTICS.md`).
+
 `tools/pgt/make_stmts_grammar.py` builds the test grammar `stmts_grammar.json` (an SLR(1) generator that writes the
 same JSON layout as `calc_grammar.json`, because GOLD Parser Builder is not available here). Every language has a
 `recover_test.*` next to its template tests that expands the normal grammar template for it, runs 12 inputs (clean,

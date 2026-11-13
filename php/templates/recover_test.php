@@ -19,6 +19,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 require_once __DIR__ . '/StmtsGrammar.php';
+require_once __DIR__ . '/KwGrammar.php';
 
 $grammar = StmtsGrammar::create();
 $sync = [';', '}'];
@@ -62,4 +63,30 @@ try {
     echo "unknown sync token: accepted (wrong)\n";
 } catch (InvalidArgumentException) {
     echo "unknown sync token: rejected\n";
+}
+
+// "did you mean": the Kw grammar has keywords next to an identifier class (see tools/pgt/make_kw_grammar.py)
+$kwGrammar = KwGrammar::create();
+$hintCases = [
+    'if x thne y = 1;',
+    'while x dp y = 1;',
+    'if x THEN y = 1;',
+    'if x thn y = 1;',
+    'if x thenn y = 1;',
+    'if x qqqq y = 1;',
+    'if x then;',
+    'print 1',
+    'while x d y = 1;',
+    'pritn 1;',
+    'print if;',
+    'if x then y = 1; while (x dooo',
+];
+foreach ($hintCases as $index => $source) {
+    $text = Utf16Text::fromString($source);
+    $result = (new Parser($kwGrammar, true))->parse($text);
+    $diagnostic = Diagnostics::diagnose($kwGrammar, $result, 'input.txt');
+    echo '== hint ', $index + 1, ': ', $source, " ==\n";
+    echo Diagnostics::renderText($diagnostic, $text), "\n";
+    echo "json:\n", Diagnostics::renderJson($diagnostic), "\n";
+    echo "lsp:\n", Diagnostics::renderLsp($diagnostic), "\n\n";
 }

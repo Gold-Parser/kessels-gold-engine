@@ -111,6 +111,9 @@ type Found struct {
 	Text   *string
 }
 
+// Hint is a suggestion: Kind is "did-you-mean"; Replacement would replace the diagnostic's range.
+type Hint struct{ Kind, Message, Replacement string }
+
 // Diagnostic is a structured error (see docs/DIAGNOSTICS.md): the data step of FormatError. Range, Found and Label
 // are nil without a token; Expected holds terminal names (EOF is "EOF") and is empty unless the error is a syntax
 // error. Code is syntax-error, lexical-error, tokenizer-error, comment-error or memory-error.
@@ -123,6 +126,119 @@ type Diagnostic struct {
 	Range    *Range
 	Found    *Found
 	Expected []string
+	Hints    []Hint // suggestions such as "did you mean"
+}
+
+const maxSuggestUnits = 64
+
+// diagFold is ASCII lower case, so that every language port compares the same way.
+func diagFold(unit uint16) uint16 {
+	if unit >= 65 && unit <= 90 {
+		return unit + 32
+	}
+	return unit
+}
+
+// diagWordLike: ASCII letters, digits and _, not starting with a digit.
+func diagWordLike(units []uint16) bool {
+	if len(units) == 0 || (units[0] >= 48 && units[0] <= 57) {
+		return false
+	}
+	for _, u := range units {
+		if !((u >= 65 && u <= 90) || (u >= 97 && u <= 122) || (u >= 48 && u <= 57) || u == 95) {
+			return false
+		}
+	}
+	return true
+}
+
+// EditDistance is the optimal-string-alignment (Damerau-Levenshtein) distance of two unit slices, ASCII
+// case-insensitive: insertions, deletions, substitutions and swaps of two neighbouring units each cost 1.
+func EditDistance(left, right []uint16) int {
+	a := make([]uint16, len(left))
+	for i, u := range left {
+		a[i] = diagFold(u)
+	}
+	b := make([]uint16, len(right))
+	for i, u := range right {
+		b[i] = diagFold(u)
+	}
+	previous2 := make([]int, len(b)+1)
+	previous := make([]int, len(b)+1)
+	for j := range previous {
+		previous[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		row := make([]int, len(b)+1)
+		row[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			row[j] = min(previous[j]+1, row[j-1]+1, previous[j-1]+cost)
+			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+				row[j] = min(row[j], previous2[j-2]+1)
+			}
+		}
+		previous2, previous = previous, row
+	}
+	return previous[len(b)]
+}
+
+// LexesAs reports whether the grammar's DFA reads exactly units as one token of symbol: true for a keyword spelled
+// as its terminal's name, false for a class such as Number whose name is not text it matches.
+func LexesAs(g *Grammar, symbol int, units []uint16) bool {
+	state := g.InitialDfaState
+	for _, unit := range units {
+		next := -1
+		for _, edge := range g.DfaStates[state].Edges {
+			if charSetContains(edge.CharacterSet, unit) {
+				next = edge.TargetState
+				break
+			}
+		}
+		if next < 0 {
+			return false
+		}
+		state = next
+	}
+	return g.DfaStates[state].AcceptSymbol == symbol
+}
+
+// DidYouMean returns the expected keyword closest to a misspelled word, or nil. Candidates are the expected terminals
+// whose name is a word that the grammar's own DFA reads back as that terminal (so then, not Number); the found text
+// must be a word of 2 to 64 units that is not itself a keyword spelled correctly. The distance must not exceed
+// max(1, max(found length, candidate length) / 3); the nearest wins, the first in index order on a tie.
+func DidYouMean(g *Grammar, foundSymbol int, found []uint16, expected []int) *Hint {
+	if len(found) < 2 || len(found) > maxSuggestUnits || !diagWordLike(found) {
+		return nil
+	}
+	if slices.Equal(utf16.Encode([]rune(g.Symbols[foundSymbol].Name)), found) {
+		return nil // a keyword spelled correctly, just in the wrong place
+	}
+	bestDistance, bestName := -1, ""
+	for _, symbol := range expected {
+		entry := g.Symbols[symbol]
+		if entry.Kind != SymbolTerminal || symbol == foundSymbol {
+			continue
+		}
+		units := utf16.Encode([]rune(entry.Name))
+		if len(units) < 2 || !diagWordLike(units) || !LexesAs(g, symbol, units) {
+			continue
+		}
+		distance := EditDistance(found, units)
+		if (distance == 0 && slices.Equal(units, found)) || distance > max(1, max(len(found), len(units))/3) {
+			continue
+		}
+		if bestDistance < 0 || distance < bestDistance {
+			bestDistance, bestName = distance, entry.Name
+		}
+	}
+	if bestDistance < 0 {
+		return nil
+	}
+	return &Hint{Kind: "did-you-mean", Message: "did you mean `" + bestName + "`?", Replacement: bestName}
 }
 
 // Diagnose is the data step of FormatError: the Diagnostic of a failed parse, nil when it was accepted. It needs
@@ -132,7 +248,7 @@ func Diagnose(g *Grammar, result ParseResult, sourceName string) *Diagnostic {
 	case ParseAccept:
 		return nil
 	case ParseMemoryError:
-		return &Diagnostic{Severity: "error", Code: "memory-error", Message: "out of memory", Source: sourceName, Expected: []string{}}
+		return &Diagnostic{Severity: "error", Code: "memory-error", Message: "out of memory", Source: sourceName, Expected: []string{}, Hints: []Hint{}}
 	}
 	token := result.Token
 	hasData := token != nil && token.HasData
@@ -143,6 +259,7 @@ func Diagnose(g *Grammar, result ParseResult, sourceName string) *Diagnostic {
 	}
 	var message, label, code string
 	expectedNames := []string{}
+	hints := []Hint{}
 	switch result.Status {
 	case ParseSyntaxError:
 		var names []string
@@ -153,6 +270,11 @@ func Diagnose(g *Grammar, result ParseResult, sourceName string) *Diagnostic {
 		for _, symbol := range expected {
 			names = append(names, diagSymbolName(g, symbol))
 			expectedNames = append(expectedNames, g.Symbols[symbol].Name)
+		}
+		if hasData {
+			if hint := DidYouMean(g, token.Symbol, token.Data, expected); hint != nil {
+				hints = append(hints, *hint)
+			}
 		}
 		if len(names) == 0 {
 			message = "unexpected " + found
@@ -175,11 +297,12 @@ func Diagnose(g *Grammar, result ParseResult, sourceName string) *Diagnostic {
 	default:
 		message, label, code = "unterminated comment", "comment starts here", "comment-error"
 	}
-	d := &Diagnostic{Severity: "error", Code: code, Message: message, Source: sourceName, Expected: expectedNames}
+	d := &Diagnostic{Severity: "error", Code: code, Message: message, Source: sourceName, Expected: expectedNames, Hints: []Hint{}}
 	if token == nil {
 		return d
 	}
 	d.Label = &label
+	d.Hints = hints
 	d.Range = &Range{
 		Start: Position{token.Offset, token.Line, token.Column},
 		End:   Position{token.EndOffset, token.EndLine, token.EndColumn},
@@ -220,6 +343,10 @@ func RenderText(d *Diagnostic, text *Utf16Text) string {
 	}
 	length := d.Range.End.Offset - d.Range.Start.Offset
 	lines := append([]string{head}, diagSnippet(text, d.Range.Start.Line, d.Range.Start.Column, length, label, d.Source)...)
+	pad := strings.Repeat(" ", len(strconv.Itoa(d.Range.Start.Line)))
+	for _, hint := range d.Hints {
+		lines = append(lines, pad+" = help: "+hint.Message)
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -356,6 +483,14 @@ func diagExpected(d *Diagnostic) []any {
 	return out
 }
 
+func diagHints(d *Diagnostic) []any {
+	out := make([]any, len(d.Hints))
+	for i, h := range d.Hints {
+		out[i] = diagObject{{"kind", h.Kind}, {"message", h.Message}, {"replacement", h.Replacement}}
+	}
+	return out
+}
+
 func diagJSONObject(d *Diagnostic) diagObject {
 	var where any
 	if d.Range != nil {
@@ -364,6 +499,7 @@ func diagJSONObject(d *Diagnostic) diagObject {
 	return diagObject{
 		{"severity", d.Severity}, {"code", d.Code}, {"message", d.Message}, {"label", d.Label},
 		{"source", d.Source}, {"range", where}, {"found", diagFound(d.Found)}, {"expected", diagExpected(d)},
+		{"hints", diagHints(d)},
 	}
 }
 
@@ -377,7 +513,7 @@ func diagLSPObject(d *Diagnostic, tool string) diagObject {
 	return diagObject{
 		{"range", diagObject{{"start", start}, {"end", end}}}, {"severity", 1}, {"code", d.Code}, {"source", tool},
 		{"message", d.Message},
-		{"data", diagObject{{"file", d.Source}, {"label", d.Label}, {"found", diagFound(d.Found)}, {"expected", diagExpected(d)}}},
+		{"data", diagObject{{"file", d.Source}, {"label", d.Label}, {"found", diagFound(d.Found)}, {"expected", diagExpected(d)}, {"hints", diagHints(d)}}},
 	}
 }
 

@@ -18,6 +18,7 @@ uses
   Gold.Engine.Parser,
   Gold.Engine.Diagnostics,
   Gold.Engine.Tree,
+  KwGrammar,
   StmtsGrammar;
 
 function StatusName(AStatus: TParseStatus): string;
@@ -56,6 +57,8 @@ var
   Options: TParseOptions;
   Shown, Label_, Message: UnicodeString;
   Errors: TDiagnosticArray;
+  Diagnostic: TDiagnostic;
+  HintCases: array of UnicodeString;
   I: Integer;
 begin
   Grammar := CreateStmtsGrammar;
@@ -129,6 +132,46 @@ begin
     except
       on EArgumentException do
         WriteLn('unknown sync token: rejected');
+    end;
+  finally
+    Parser.Free;
+    Grammar.Free;
+  end;
+
+  { "did you mean": the Kw grammar has keywords next to an identifier class (see tools/pgt/make_kw_grammar.py) }
+  Grammar := CreateKwGrammar;
+  Parser := TParser.Create(Grammar);
+  try
+    SetLength(HintCases, 12);
+    HintCases[0] := 'if x thne y = 1;';
+    HintCases[1] := 'while x dp y = 1;';
+    HintCases[2] := 'if x THEN y = 1;';
+    HintCases[3] := 'if x thn y = 1;';
+    HintCases[4] := 'if x thenn y = 1;';
+    HintCases[5] := 'if x qqqq y = 1;';
+    HintCases[6] := 'if x then;';
+    HintCases[7] := 'print 1';
+    HintCases[8] := 'while x d y = 1;';
+    HintCases[9] := 'pritn 1;';
+    HintCases[10] := 'print if;';
+    HintCases[11] := 'if x then y = 1; while (x dooo';
+    for I := 0 to High(HintCases) do
+    begin
+      Text := TUtf16Text.FromString(HintCases[I]);
+      Result_ := Parser.Parse(Text, TParseOptions.Make(True));
+      try
+        Diagnose(Grammar, Result_, 'input.txt', Diagnostic);
+        WriteLn('== hint ', I + 1, ': ', string(HintCases[I]), ' ==');
+        WriteLn(string(RenderText(Diagnostic, Text)));
+        WriteLn('json:');
+        WriteLn(string(RenderJson(Diagnostic)));
+        WriteLn('lsp:');
+        WriteLn(string(RenderLsp(Diagnostic)));
+        WriteLn;
+      finally
+        Result_.Free;
+        Text.Free;
+      end;
     end;
   finally
     Parser.Free;

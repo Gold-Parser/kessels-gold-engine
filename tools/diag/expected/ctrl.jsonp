@@ -20,5 +20,6 @@
     "symbol": "Error",
     "text": "\u0001"
   },
-  "expected": []
+  "expected": [],
+  "hints": []
 }

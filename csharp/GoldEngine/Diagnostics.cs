@@ -98,6 +98,130 @@ public static class Diagnostics
         return blocks + "\n\n" + summary;
     }
 
+    private const int MaxSuggestUnits = 64;
+
+    /// <summary>ASCII lower case, so that every language port compares the same way.</summary>
+    private static int Fold(int unit) => unit is >= 65 and <= 90 ? unit + 32 : unit;
+
+    /// <summary>ASCII letters, digits and _, not starting with a digit.</summary>
+    private static bool WordLike(IReadOnlyList<int> units) =>
+        units.Count > 0 && units[0] is not (>= 48 and <= 57)
+        && units.All(u => u is (>= 65 and <= 90) or (>= 97 and <= 122) or (>= 48 and <= 57) or 95);
+
+    private static List<int> Units(ReadOnlySpan<char> text)
+    {
+        var units = new List<int>(text.Length);
+        foreach (char c in text)
+        {
+            units.Add(c);
+        }
+
+        return units;
+    }
+
+    /// <summary>
+    /// Optimal-string-alignment (Damerau-Levenshtein) distance of two unit sequences, ASCII case-insensitive:
+    /// insertions, deletions, substitutions and swaps of two neighbouring units each cost 1.
+    /// </summary>
+    public static int EditDistance(IReadOnlyList<int> left, IReadOnlyList<int> right)
+    {
+        int[] a = left.Select(Fold).ToArray();
+        int[] b = right.Select(Fold).ToArray();
+        int[] previous2 = new int[b.Length + 1];
+        int[] previous = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (int i = 1; i <= a.Length; i++)
+        {
+            int[] row = new int[b.Length + 1];
+            row[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                row[j] = Math.Min(Math.Min(previous[j] + 1, row[j - 1] + 1), previous[j - 1] + cost);
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                {
+                    row[j] = Math.Min(row[j], previous2[j - 2] + 1);
+                }
+            }
+
+            previous2 = previous;
+            previous = row;
+        }
+
+        return previous[b.Length];
+    }
+
+    /// <summary>
+    /// Does the grammar's DFA read exactly <paramref name="units"/> as one token of <paramref name="symbol"/>? True for
+    /// a keyword spelled as its terminal's name, false for a class such as Number whose name is not text it matches.
+    /// </summary>
+    public static bool LexesAs(Grammar grammar, int symbol, IReadOnlyList<int> units)
+    {
+        int state = grammar.InitialDfaState;
+        foreach (int unit in units)
+        {
+            DfaEdge? edge = grammar.DfaStates[state].Edges.FirstOrDefault(e => e.CharacterSet.Contains((char)unit));
+            if (edge is null)
+            {
+                return false;
+            }
+
+            state = edge.TargetState;
+        }
+
+        return grammar.DfaStates[state].AcceptSymbol == symbol;
+    }
+
+    /// <summary>
+    /// The expected keyword closest to a misspelled word, or null. Candidates are the expected terminals whose name is
+    /// a word that the grammar's own DFA reads back as that terminal (so <c>then</c>, not <c>Number</c>); the found
+    /// text must be a word of 2 to 64 units that is not itself a keyword spelled correctly. The distance must not
+    /// exceed max(1, max(found length, candidate length) / 3); the nearest wins, the first in index order on a tie.
+    /// </summary>
+    public static Hint? DidYouMean(Grammar grammar, int foundSymbol, ReadOnlySpan<char> found, IReadOnlyList<int> expected)
+    {
+        List<int> word = Units(found);
+        if (word.Count < 2 || word.Count > MaxSuggestUnits || !WordLike(word))
+        {
+            return null;
+        }
+
+        if (Units(grammar.NameOf(foundSymbol)).SequenceEqual(word))
+        {
+            return null; // a keyword spelled correctly, just in the wrong place
+        }
+
+        int bestDistance = -1;
+        string? bestName = null;
+        foreach (int symbol in expected)
+        {
+            if (grammar.KindOf(symbol) != SymbolKind.Terminal || symbol == foundSymbol)
+            {
+                continue;
+            }
+
+            string name = grammar.NameOf(symbol);
+            List<int> candidate = Units(name);
+            if (candidate.Count < 2 || !WordLike(candidate) || !LexesAs(grammar, symbol, candidate))
+            {
+                continue;
+            }
+
+            int distance = EditDistance(word, candidate);
+            if ((distance == 0 && candidate.SequenceEqual(word)) || distance > Math.Max(1, Math.Max(word.Count, candidate.Count) / 3))
+            {
+                continue;
+            }
+
+            if (bestName is null || distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestName = name;
+            }
+        }
+
+        return bestName is null ? null : new Hint("did-you-mean", $"did you mean `{bestName}`?", bestName);
+    }
+
     /// <summary>Data step of <see cref="FormatError"/>: a <see cref="Diagnostic"/> for a failed parse, null when accepted.</summary>
     public static Diagnostic? Diagnose(Grammar grammar, ParseResult result, string sourceName = "<input>")
     {
@@ -108,7 +232,7 @@ public static class Diagnostics
 
         if (result.Status == ParseStatus.MemoryError)
         {
-            return new Diagnostic("error", "memory-error", "out of memory", null, sourceName, null, null, []);
+            return new Diagnostic("error", "memory-error", "out of memory", null, sourceName, null, null, [], []);
         }
 
         Token? token = result.Token;
@@ -118,6 +242,7 @@ public static class Diagnostics
         string label;
         string code;
         var expectedNames = new List<string>();
+        IReadOnlyList<Hint> hints = [];
         switch (result.Status)
         {
             case ParseStatus.SyntaxError:
@@ -127,6 +252,12 @@ public static class Diagnostics
                     : ExpectedSymbols(grammar, result.LalrState);
                 var names = expected.Select(s => SymbolName(grammar, s)).ToList();
                 expectedNames = expected.Select(grammar.NameOf).ToList();
+                if (token is not null && data is { } units)
+                {
+                    Hint? hint = DidYouMean(grammar, token.Symbol, units.Span, expected);
+                    hints = hint is null ? [] : [hint];
+                }
+
                 message = names.Count == 0 ? $"unexpected {found}" : $"expected {List(names)}, found {found}";
                 label = names.Count == 1 ? $"expected {names[0]} here" : shown is not null ? "unexpected token" : "unexpected end of input";
                 code = "syntax-error";
@@ -144,13 +275,13 @@ public static class Diagnostics
 
         if (token is null)
         {
-            return new Diagnostic("error", code, message, null, sourceName, null, null, expectedNames);
+            return new Diagnostic("error", code, message, null, sourceName, null, null, expectedNames, []);
         }
 
         var where = new SourceRange(new Position(token.Offset, token.Line, token.Column),
             new Position(token.EndOffset, token.EndLine, token.EndColumn));
         return new Diagnostic("error", code, message, label, sourceName, where,
-            new Found(grammar.NameOf(token.Symbol), data is { } units ? WellFormed(units.Span) : null), expectedNames);
+            new Found(grammar.NameOf(token.Symbol), data is { } units2 ? WellFormed(units2.Span) : null), expectedNames, hints);
     }
 
     /// <summary>Every error of a parse: the recovered errors in input order, or the single error, or an empty list.</summary>
@@ -172,6 +303,12 @@ public static class Diagnostics
         var lines = new List<string> { head };
         lines.AddRange(Snippet(text.Span, where.Start.Line, where.Start.Column, where.End.Offset - where.Start.Offset,
             diagnostic.Label ?? "", diagnostic.Source));
+        string pad = new(' ', where.Start.Line.ToString(CultureInfo.InvariantCulture).Length);
+        foreach (Hint hint in diagnostic.Hints)
+        {
+            lines.Add($"{pad} = help: {hint.Message}");
+        }
+
         return string.Join('\n', lines);
     }
 
@@ -307,11 +444,14 @@ public static class Diagnostics
 
     private static Obj? FoundObject(Found? f) => f is null ? null : new Obj().Add("symbol", f.Symbol).Add("text", f.Text);
 
+    private static List<object?> HintsList(Diagnostic d) =>
+        d.Hints.Select(h => (object?)new Obj().Add("kind", h.Kind).Add("message", h.Message).Add("replacement", h.Replacement)).ToList();
+
     private static Obj JsonObject(Diagnostic d) => new Obj()
         .Add("severity", d.Severity).Add("code", d.Code).Add("message", d.Message).Add("label", d.Label)
         .Add("source", d.Source)
         .Add("range", d.Range is null ? null : new Obj().Add("start", PositionObject(d.Range.Start)).Add("end", PositionObject(d.Range.End)))
-        .Add("found", FoundObject(d.Found)).Add("expected", d.Expected.ToList());
+        .Add("found", FoundObject(d.Found)).Add("expected", d.Expected.ToList()).Add("hints", HintsList(d));
 
     private static Obj LspObject(Diagnostic d, string tool)
     {
@@ -326,7 +466,7 @@ public static class Diagnostics
         return new Obj().Add("range", new Obj().Add("start", start).Add("end", end)).Add("severity", 1).Add("code", d.Code)
             .Add("source", tool).Add("message", d.Message)
             .Add("data", new Obj().Add("file", d.Source).Add("label", d.Label).Add("found", FoundObject(d.Found))
-                .Add("expected", d.Expected.ToList()));
+                .Add("expected", d.Expected.ToList()).Add("hints", HintsList(d)));
     }
 
     /// <summary>One diagnostic as a JSON object: severity code message label source range found expected.</summary>

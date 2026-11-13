@@ -6,10 +6,30 @@ from pathlib import Path
 from gold_engine import (ActionKind, Grammar, LalrAction, LalrState, ParseResult, ParseStatus, Parser,
                          ParserOptions, Symbol, SymbolKind, Token, Utf16Text, exact_expected_symbols, expected_symbols,
                          diagnose, diagnose_all, format_error, render_json, render_json_list, render_lsp,
-                         render_lsp_list, render_text)
+                         render_lsp_list, render_text, Hint, did_you_mean, edit_distance, lexes_as)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "sample"))
 from sum_grammar import build_sum_grammar  # noqa: E402
+
+
+def units(text: str):
+    return [ord(c) for c in text]
+
+
+def kw_grammar():
+    """The keyword grammar of tools/pgt (keywords next to an identifier class), expanded from its template."""
+    import importlib.util
+    import subprocess
+    import tempfile
+    root = Path(__file__).resolve().parents[2]
+    out = Path(tempfile.mkdtemp()) / "Kw_grammar.py"
+    subprocess.run([sys.executable, str(root / "tools/pgt/pgt_expand.py"),
+                    str(root / "python/templates/Python - Kessels - Engine grammar.py.pgt"),
+                    str(root / "tools/pgt/kw_grammar.json"), str(out)], check=True, capture_output=True)
+    spec = importlib.util.spec_from_file_location("Kw_grammar", out)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.create_Kw_grammar()
 
 
 def run(text: str):
@@ -117,7 +137,7 @@ class StructuredDiagnosticsTest(unittest.TestCase):
         self.assertEqual((d.code, d.message, d.range, d.found, d.label), ("memory-error", "out of memory", None, None, None))
         self.assertEqual(render_text(d, data), "error: out of memory")
         self.assertEqual(render_json(d), '{"severity":"error","code":"memory-error","message":"out of memory",'
-                                         '"label":null,"source":"s","range":null,"found":null,"expected":[]}')
+                                         '"label":null,"source":"s","range":null,"found":null,"expected":[],"hints":[]}')
         self.assertIn('"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}}', render_lsp(d))
 
     def test_json_layout(self):
@@ -159,3 +179,49 @@ class StructuredDiagnosticsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DidYouMeanTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.grammar = kw_grammar()
+
+    def diagnose(self, source: str):
+        data = Utf16Text.from_string(source)
+        result = Parser(self.grammar, ParserOptions(trim_reductions=True)).parse(data)
+        return data, diagnose(self.grammar, result, "k.txt")
+
+    def test_edit_distance_counts_swaps_and_ignores_ascii_case(self):
+        self.assertEqual(edit_distance(units("thne"), units("then")), 1)  # one swap
+        self.assertEqual(edit_distance(units("THEN"), units("then")), 0)
+        self.assertEqual(edit_distance(units("kitten"), units("sitting")), 3)
+        self.assertEqual(edit_distance([], units("abc")), 3)
+        self.assertEqual(edit_distance(units("ca"), units("abc")), 3)  # optimal string alignment, not full Damerau
+
+    def test_lexes_as_tells_keywords_from_classes(self):
+        symbols = {s.name: i for i, s in enumerate(self.grammar.symbols)}
+        self.assertTrue(lexes_as(self.grammar, symbols["then"], units("then")))
+        self.assertFalse(lexes_as(self.grammar, symbols["then"], units("them")))
+        self.assertFalse(lexes_as(self.grammar, symbols["Number"], units("Number")))
+
+    def test_misspelled_keyword_gets_a_hint(self):
+        data, d = self.diagnose("if x thne y = 1;")
+        self.assertEqual(d.hints, (Hint("did-you-mean", "did you mean `then`?", "then"),))
+        self.assertEqual(render_text(d, data).split("\n")[-1], "  = help: did you mean `then`?")
+        self.assertIn('"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]',
+                      render_json(d))
+        self.assertIn('"hints":[{"kind":"did-you-mean"', render_lsp(d))
+
+    def test_no_hint_when_nothing_is_close(self):
+        for source in ("if x qqqq y = 1;", "if x then;", "print 1", "while x d y = 1;", "print if;"):
+            self.assertEqual(self.diagnose(source)[1].hints, (), source)
+
+    def test_hint_gutter_follows_the_line_number(self):
+        data, d = self.diagnose("\n" * 9 + "if x thne y = 1;")
+        self.assertEqual(render_text(d, data).split("\n")[-1], "   = help: did you mean `then`?")
+
+    def test_class_names_are_not_suggested(self):
+        # `Id` is expected after `print` but it is a class: found `if` (a keyword) must not turn into `Id`
+        self.assertEqual(self.diagnose("print if;")[1].hints, ())
+        # a word that is close to `Id` but starts a statement is fine, nothing is expected to be wrong there
+        self.assertIsNone(self.diagnose("Idd = 1;")[1])

@@ -29,8 +29,8 @@ pub mod tree;
 
 pub use charset::CharSet;
 pub use diagnostics::{
-    diagnose, diagnose_all, exact_expected_symbols, expected_symbols, format_error, format_errors, render_json,
-    render_json_list, render_lsp, render_lsp_list, render_text, Diagnostic, Found, Position, Range,
+    diagnose, diagnose_all, did_you_mean, edit_distance, exact_expected_symbols, expected_symbols, format_error, format_errors, lexes_as, render_json,
+    render_json_list, render_lsp, render_lsp_list, render_text, Diagnostic, Found, Hint, Position, Range,
 };
 pub use enums::{ActionKind, ParseStatus, SymbolKind};
 pub use flat_tables::FlatTables;

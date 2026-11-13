@@ -157,6 +157,86 @@ std::vector<int> exact_expected_symbols(const Grammar& grammar, const std::vecto
     return ordered;
 }
 
+namespace {
+
+constexpr std::size_t kMaxSuggestUnits = 64;
+
+/// ASCII lower case, so that every language port compares the same way.
+constexpr int fold(int unit) { return unit >= 65 && unit <= 90 ? unit + 32 : unit; }
+
+/// ASCII letters, digits and _, not starting with a digit.
+bool word_like(std::u16string_view units) {
+    if (units.empty() || (units[0] >= 48 && units[0] <= 57)) return false;
+    for (const char16_t u : units) {
+        if (!((u >= 65 && u <= 90) || (u >= 97 && u <= 122) || (u >= 48 && u <= 57) || u == 95)) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+int edit_distance(std::u16string_view left, std::u16string_view right) {
+    const std::size_t n = left.size();
+    const std::size_t m = right.size();
+    std::vector<int> previous2(m + 1, 0);
+    std::vector<int> previous(m + 1);
+    for (std::size_t j = 0; j <= m; ++j) previous[j] = static_cast<int>(j);
+    for (std::size_t i = 1; i <= n; ++i) {
+        std::vector<int> row(m + 1, 0);
+        row[0] = static_cast<int>(i);
+        for (std::size_t j = 1; j <= m; ++j) {
+            const int cost = fold(left[i - 1]) == fold(right[j - 1]) ? 0 : 1;
+            row[j] = std::min({previous[j] + 1, row[j - 1] + 1, previous[j - 1] + cost});
+            if (i > 1 && j > 1 && fold(left[i - 1]) == fold(right[j - 2]) && fold(left[i - 2]) == fold(right[j - 1])) {
+                row[j] = std::min(row[j], previous2[j - 2] + 1);
+            }
+        }
+        previous2 = std::move(previous);
+        previous = std::move(row);
+    }
+    return previous[m];
+}
+
+bool lexes_as(const Grammar& grammar, int symbol, std::u16string_view units) {
+    int state = grammar.initial_dfa_state;
+    for (const char16_t unit : units) {
+        const DfaEdge* next = nullptr;
+        for (const DfaEdge& edge : grammar.dfa_states[static_cast<std::size_t>(state)].edges) {
+            if (edge.character_set.contains(unit)) {
+                next = &edge;
+                break;
+            }
+        }
+        if (next == nullptr) return false;
+        state = next->target_state;
+    }
+    return grammar.dfa_states[static_cast<std::size_t>(state)].accept_symbol == symbol;
+}
+
+std::optional<Hint> did_you_mean(const Grammar& grammar, int found_symbol, std::u16string_view found,
+                                 const std::vector<int>& expected) {
+    if (found.size() < 2 || found.size() > kMaxSuggestUnits || !word_like(found)) return std::nullopt;
+    if (grammar.symbols[static_cast<std::size_t>(found_symbol)].name == found) return std::nullopt;  // right keyword, wrong place
+    int best_distance = -1;
+    const std::u16string* best_name = nullptr;
+    for (const int symbol : expected) {
+        const Symbol& entry = grammar.symbols[static_cast<std::size_t>(symbol)];
+        if (entry.kind != SymbolKind::Terminal || symbol == found_symbol) continue;
+        const std::u16string_view name = entry.name;
+        if (name.size() < 2 || !word_like(name) || !lexes_as(grammar, symbol, name)) continue;
+        const int distance = edit_distance(found, name);
+        const int limit = std::max(1, static_cast<int>(std::max(found.size(), name.size()) / 3));
+        if ((distance == 0 && name == found) || distance > limit) continue;
+        if (best_name == nullptr || distance < best_distance) {
+            best_distance = distance;
+            best_name = &entry.name;
+        }
+    }
+    if (best_name == nullptr) return std::nullopt;
+    const std::string name = utf16_to_utf8(*best_name);
+    return Hint{"did-you-mean", "did you mean `" + name + "`?", name};
+}
+
 std::optional<Diagnostic> diagnose(const Grammar& grammar, const ParseResult& result, std::string_view source_name) {
     if (result.status == ParseStatus::Accept) return std::nullopt;
     Diagnostic d;
@@ -208,6 +288,11 @@ std::optional<Diagnostic> diagnose(const Grammar& grammar, const ParseResult& re
     if (token == nullptr) return d;
     d.label = label;
     d.range = Range{{token->offset, token->line, token->column}, {token->end_offset, token->end_line, token->end_column}};
+    if (d.code == "syntax-error" && has_data) {
+        const std::vector<int> expected = result.lalr_stack.empty() ? expected_symbols(grammar, result.lalr_state)
+                                                                    : exact_expected_symbols(grammar, result.lalr_stack);
+        if (auto hint = did_you_mean(grammar, token->symbol, *token->data, expected)) d.hints.push_back(std::move(*hint));
+    }
     d.found = Found{utf16_to_utf8(grammar.symbols[static_cast<std::size_t>(token->symbol)].name),
                     has_data ? std::optional<std::string>(utf16_to_utf8(*token->data)) : std::nullopt};
     return d;
@@ -235,6 +320,8 @@ std::string render_text(const Diagnostic& diagnostic, const Utf16Text& text) {
                  diagnostic.label.value_or(std::string()), diagnostic.source)) {
         out += "\n" + line;
     }
+    const std::string pad(std::to_string(where.start.line).size(), ' ');
+    for (const Hint& hint : diagnostic.hints) out += "\n" + pad + " = help: " + hint.message;
     return out;
 }
 
@@ -340,13 +427,23 @@ Json expected_json(const Diagnostic& d) {
     return list;
 }
 
+Json hints_json(const Diagnostic& d) {
+    Json list = Json::arr();
+    for (const Hint& h : d.hints) {
+        list.items.push_back(Json::obj().add("kind", Json::str(h.kind)).add("message", Json::str(h.message))
+                                 .add("replacement", Json::str(h.replacement)));
+    }
+    return list;
+}
+
 Json json_object(const Diagnostic& d) {
     Json where = Json::null();
     if (d.range) where = Json::obj().add("start", position_json(d.range->start)).add("end", position_json(d.range->end));
     return Json::obj()
         .add("severity", Json::str(d.severity)).add("code", Json::str(d.code)).add("message", Json::str(d.message))
         .add("label", Json::opt(d.label)).add("source", Json::str(d.source)).add("range", std::move(where))
-        .add("found", found_json(d.found)).add("expected", expected_json(d));
+        .add("found", found_json(d.found)).add("expected", expected_json(d))
+        .add("hints", hints_json(d));
 }
 
 Json lsp_position(long line, long character) {
@@ -365,7 +462,8 @@ Json lsp_object(const Diagnostic& d, std::string_view tool) {
         .add("severity", Json::integer(1)).add("code", Json::str(d.code)).add("source", Json::str(std::string(tool)))
         .add("message", Json::str(d.message))
         .add("data", Json::obj().add("file", Json::str(d.source)).add("label", Json::opt(d.label))
-                         .add("found", found_json(d.found)).add("expected", expected_json(d)));
+                         .add("found", found_json(d.found)).add("expected", expected_json(d))
+                         .add("hints", hints_json(d)));
 }
 
 }  // namespace

@@ -43,13 +43,84 @@ module GoldEngine
     Found = Struct.new(:symbol, :text)
     # Structured error: +range+ and +found+ are nil without a token, +label+ too; +expected+ holds terminal names
     # (EOF is "EOF") and is empty unless the error is a syntax error.
-    Diagnostic = Struct.new(:severity, :code, :message, :label, :source, :range, :found, :expected)
+    # +hints+ are suggestions such as "did you mean" (see did_you_mean); +replacement+ would replace the range.
+    Hint = Struct.new(:kind, :message, :replacement)
+    Diagnostic = Struct.new(:severity, :code, :message, :label, :source, :range, :found, :expected, :hints)
+    MAX_SUGGEST_UNITS = 64
+
+    # ASCII lower case, so that every language port compares the same way.
+    def fold(unit)
+      unit.between?(65, 90) ? unit + 32 : unit
+    end
+
+    # ASCII letters, digits and _, not starting with a digit.
+    def word_like?(units)
+      !units.empty? && !units[0].between?(48, 57) &&
+        units.all? { |u| u.between?(65, 90) || u.between?(97, 122) || u.between?(48, 57) || u == 95 }
+    end
+
+    # Optimal-string-alignment (Damerau-Levenshtein) distance of two unit arrays, ASCII case-insensitive:
+    # insertions, deletions, substitutions and swaps of two neighbouring units each cost 1.
+    def edit_distance(left, right)
+      a = left.map { |u| fold(u) }
+      b = right.map { |u| fold(u) }
+      previous2 = []
+      previous = (0..b.size).to_a
+      (1..a.size).each do |i|
+        row = [i] + [0] * b.size
+        (1..b.size).each do |j|
+          cost = a[i - 1] == b[j - 1] ? 0 : 1
+          row[j] = [previous[j] + 1, row[j - 1] + 1, previous[j - 1] + cost].min
+          row[j] = [row[j], previous2[j - 2] + 1].min if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]
+        end
+        previous2 = previous
+        previous = row
+      end
+      previous[b.size]
+    end
+
+    # Does the grammar's DFA read exactly +units+ as one token of +symbol+? True for a keyword spelled as its
+    # terminal's name, false for a class such as Number whose name is not text it matches.
+    def lexes_as?(grammar, symbol, units)
+      state = grammar.initial_dfa_state
+      units.each do |unit|
+        edge = grammar.dfa_states[state].edges.find { |e| e.character_set.contain?(unit) }
+        return false if edge.nil?
+
+        state = edge.target_state
+      end
+      grammar.dfa_states[state].accept_symbol == symbol
+    end
+
+    # The expected keyword closest to a misspelled word, or nil. Candidates are the expected terminals whose name is a
+    # word that the grammar's own DFA reads back as that terminal (so then, not Number); the found text must be a word
+    # of 2 to 64 units that is not itself a keyword spelled correctly. The distance must not exceed
+    # max(1, max(found length, candidate length) / 3); the nearest wins, the first in index order on a tie.
+    def did_you_mean(grammar, found_symbol, found, expected)
+      return nil unless found.size.between?(2, MAX_SUGGEST_UNITS) && word_like?(found)
+      return nil if grammar.symbols[found_symbol].name.each_char.map(&:ord) == found
+
+      best = nil
+      expected.each do |symbol|
+        entry = grammar.symbols[symbol]
+        next if entry.kind != SymbolKind::TERMINAL || symbol == found_symbol
+
+        units = entry.name.ascii_only? ? entry.name.each_char.map(&:ord) : []
+        next if units.size < 2 || !word_like?(units) || !lexes_as?(grammar, symbol, units)
+
+        distance = edit_distance(found, units)
+        next if (distance.zero? && units == found) || distance > [1, [found.size, units.size].max / 3].max
+
+        best = [distance, entry.name] if best.nil? || distance < best[0]
+      end
+      best && Hint.new('did-you-mean', "did you mean `#{best[1]}`?", best[1])
+    end
 
     # Data step of format_error: a Diagnostic for a failed parse, nil when it was accepted. Needs no source text.
     def diagnose(grammar, result, source_name = '<input>')
       status = result.status
       return nil if status == ParseStatus::ACCEPT
-      return Diagnostic.new('error', 'memory-error', 'out of memory', nil, source_name, nil, nil, []) if status == ParseStatus::MEMORY_ERROR
+      return Diagnostic.new('error', 'memory-error', 'out of memory', nil, source_name, nil, nil, [], []) if status == ParseStatus::MEMORY_ERROR
 
       token = result.token
       data = token&.data
@@ -58,12 +129,14 @@ module GoldEngine
       code = { ParseStatus::SYNTAX_ERROR => 'syntax-error', ParseStatus::LEXICAL_ERROR => 'lexical-error',
                ParseStatus::TOKEN_ERROR => 'tokenizer-error' }.fetch(status, 'comment-error')
       names = expected.map { |s| grammar.symbols[s].name }
-      return Diagnostic.new('error', code, message, nil, source_name, nil, nil, names) if token.nil?
+      return Diagnostic.new('error', code, message, nil, source_name, nil, nil, names, []) if token.nil?
 
       where = Range.new(Position.new(token.offset, token.line, token.column),
                         Position.new(token.end_offset, token.end_line, token.end_column))
       text = data && units_to_s(data.each.to_a)
-      Diagnostic.new('error', code, message, label, source_name, where, Found.new(grammar.symbols[token.symbol].name, text), names)
+      hint = status == ParseStatus::SYNTAX_ERROR && data ? did_you_mean(grammar, token.symbol, data.each.to_a, expected) : nil
+      Diagnostic.new('error', code, message, label, source_name, where,
+                     Found.new(grammar.symbols[token.symbol].name, text), names, hint ? [hint] : [])
     end
 
     # Every error of a parse: the recovered errors in input order, or the single error, or [] when accepted.
@@ -79,7 +152,9 @@ module GoldEngine
       return head if where.nil?
 
       length = where.end.offset - where.start.offset
-      ([head] + snippet(text, where.start.line, where.start.column, length, diagnostic.label || '', diagnostic.source)).join("\n")
+      lines = [head] + snippet(text, where.start.line, where.start.column, length, diagnostic.label || '', diagnostic.source)
+      pad = ' ' * where.start.line.to_s.length
+      (lines + diagnostic.hints.map { |hint| "#{pad} = help: #{hint.message}" }).join("\n")
     end
 
     # Multi-line message for a failed parse, nil when the parse was accepted: render_text(diagnose(...), text).
@@ -129,10 +204,14 @@ module GoldEngine
       found && { symbol: found.symbol, text: found.text }
     end
 
+    def hints_array(d)
+      d.hints.map { |h| { kind: h.kind, message: h.message, replacement: h.replacement } }
+    end
+
     def json_object(d)
       where = d.range && { start: position_hash(d.range.start), end: position_hash(d.range.end) }
       { severity: d.severity, code: d.code, message: d.message, label: d.label, source: d.source,
-        range: where, found: found_hash(d.found), expected: d.expected.to_a }
+        range: where, found: found_hash(d.found), expected: d.expected.to_a, hints: hints_array(d) }
     end
 
     def lsp_object(d, tool)
@@ -143,7 +222,7 @@ module GoldEngine
         finish = { line: d.range.end.line - 1, character: d.range.end.column - 1 }
       end
       { range: { start: start, end: finish }, severity: 1, code: d.code, source: tool, message: d.message,
-        data: { file: d.source, label: d.label, found: found_hash(d.found), expected: d.expected.to_a } }
+        data: { file: d.source, label: d.label, found: found_hash(d.found), expected: d.expected.to_a, hints: hints_array(d) } }
     end
 
     def render_json(diagnostic, pretty = false)

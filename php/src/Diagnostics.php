@@ -110,6 +110,126 @@ final class Diagnostics
         return implode("\n\n", $blocks) . "\n\n" . $summary;
     }
 
+    private const MAX_SUGGEST_UNITS = 64;
+
+    /** ASCII lower case, so that every language port compares the same way. */
+    private static function fold(int $unit): int
+    {
+        return $unit >= 65 && $unit <= 90 ? $unit + 32 : $unit;
+    }
+
+    /** ASCII letters, digits and _, not starting with a digit. @param list<int> $units */
+    private static function wordLike(array $units): bool
+    {
+        if ($units === [] || ($units[0] >= 48 && $units[0] <= 57)) {
+            return false;
+        }
+        foreach ($units as $u) {
+            if (!(($u >= 65 && $u <= 90) || ($u >= 97 && $u <= 122) || ($u >= 48 && $u <= 57) || $u === 95)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Optimal-string-alignment (Damerau-Levenshtein) distance of two unit lists, ASCII case-insensitive: insertions,
+     * deletions, substitutions and swaps of two neighbouring units each cost 1.
+     *
+     * @param list<int> $left
+     * @param list<int> $right
+     */
+    public static function editDistance(array $left, array $right): int
+    {
+        $a = array_map(self::fold(...), $left);
+        $b = array_map(self::fold(...), $right);
+        $n = count($a);
+        $m = count($b);
+        $previous2 = [];
+        $previous = range(0, $m);
+        for ($i = 1; $i <= $n; $i++) {
+            $row = [$i];
+            for ($j = 1; $j <= $m; $j++) {
+                $cost = $a[$i - 1] === $b[$j - 1] ? 0 : 1;
+                $row[$j] = min($previous[$j] + 1, $row[$j - 1] + 1, $previous[$j - 1] + $cost);
+                if ($i > 1 && $j > 1 && $a[$i - 1] === $b[$j - 2] && $a[$i - 2] === $b[$j - 1]) {
+                    $row[$j] = min($row[$j], $previous2[$j - 2] + 1);
+                }
+            }
+            $previous2 = $previous;
+            $previous = $row;
+        }
+
+        return $previous[$m];
+    }
+
+    /**
+     * Does the grammar's DFA read exactly $units as one token of $symbol? True for a keyword spelled as its terminal's
+     * name, false for a class such as Number whose name is not text it matches.
+     *
+     * @param list<int> $units
+     */
+    public static function lexesAs(Grammar $grammar, int $symbol, array $units): bool
+    {
+        $state = $grammar->initialDfaState;
+        foreach ($units as $unit) {
+            $next = null;
+            foreach ($grammar->dfaStates[$state]->edges as $edge) {
+                if ($edge->characterSet->contains($unit)) {
+                    $next = $edge->targetState;
+                    break;
+                }
+            }
+            if ($next === null) {
+                return false;
+            }
+            $state = $next;
+        }
+
+        return $grammar->dfaStates[$state]->acceptSymbol === $symbol;
+    }
+
+    /**
+     * The expected keyword closest to a misspelled word, or null. Candidates are the expected terminals whose name is
+     * a word that the grammar's own DFA reads back as that terminal (so then, not Number); the found text must be a
+     * word of 2 to 64 units that is not itself a keyword spelled correctly. The distance must not exceed
+     * max(1, max(found length, candidate length) / 3); the nearest wins, the first in index order on a tie.
+     *
+     * @param list<int> $found
+     * @param list<int> $expected
+     */
+    public static function didYouMean(Grammar $grammar, int $foundSymbol, array $found, array $expected): ?Hint
+    {
+        $count = count($found);
+        if ($count < 2 || $count > self::MAX_SUGGEST_UNITS || !self::wordLike($found)) {
+            return null;
+        }
+        if (array_values(unpack('C*', $grammar->symbols[$foundSymbol]->name) ?: []) === $found) {
+            return null; // a keyword spelled correctly, just in the wrong place
+        }
+        $best = null;
+        foreach ($expected as $symbol) {
+            $entry = $grammar->symbols[$symbol];
+            if ($entry->kind !== SymbolKind::Terminal || $symbol === $foundSymbol || !mb_check_encoding($entry->name, 'ASCII')) {
+                continue;
+            }
+            $units = array_values(unpack('C*', $entry->name) ?: []);
+            if (count($units) < 2 || !self::wordLike($units) || !self::lexesAs($grammar, $symbol, $units)) {
+                continue;
+            }
+            $distance = self::editDistance($found, $units);
+            if (($distance === 0 && $units === $found) || $distance > max(1, intdiv(max($count, count($units)), 3))) {
+                continue;
+            }
+            if ($best === null || $distance < $best[0]) {
+                $best = [$distance, $entry->name];
+            }
+        }
+
+        return $best === null ? null : new Hint('did-you-mean', "did you mean `{$best[1]}`?", $best[1]);
+    }
+
     /**
      * Data step of formatError(): a Diagnostic for a failed parse, null when it was accepted. Needs no source text.
      */
@@ -126,6 +246,7 @@ final class Diagnostics
         $data = $token?->data;
         $shown = $data !== null ? self::quote($data) : null;
         $expectedNames = [];
+        $hints = [];
         switch ($status) {
             case ParseStatus::SyntaxError:
                 $found = $shown ?? 'end of input';
@@ -134,6 +255,14 @@ final class Diagnostics
                     : self::expectedSymbols($grammar, $result->lalrState);
                 $names = array_map(static fn (int $s): string => self::symbolName($grammar, $s), $expected);
                 $expectedNames = array_map(static fn (int $s): string => $grammar->symbols[$s]->name, $expected);
+                if ($token !== null && $data !== null) {
+                    $units = [];
+                    for ($i = 0; $i < $data->length; $i++) {
+                        $units[] = $data->at($i);
+                    }
+                    $hint = self::didYouMean($grammar, $token->symbol, $units, $expected);
+                    $hints = $hint === null ? [] : [$hint];
+                }
                 $message = $names === [] ? "unexpected $found" : 'expected ' . self::list($names) . ", found $found";
                 $label = count($names) === 1
                     ? "expected {$names[0]} here"
@@ -167,6 +296,7 @@ final class Diagnostics
             $where,
             new Found($grammar->symbols[$token->symbol]->name, $text),
             $expectedNames,
+            $hints,
         );
     }
 
@@ -198,14 +328,20 @@ final class Diagnostics
         }
         $length = $where->end->offset - $where->start->offset;
 
-        return implode("\n", [$head, ...self::snippet(
+        $lines = [$head, ...self::snippet(
             $text,
             $where->start->line,
             $where->start->column,
             $length,
             $diagnostic->label ?? '',
             $diagnostic->source,
-        )]);
+        )];
+        $pad = str_repeat(' ', strlen((string) $where->start->line));
+        foreach ($diagnostic->hints as $hint) {
+            $lines[] = "$pad = help: {$hint->message}";
+        }
+
+        return implode("\n", $lines);
     }
 
     /** Multi-line message for a failed parse, null when the parse was accepted: renderText(diagnose(...), $text). */
@@ -302,6 +438,15 @@ final class Diagnostics
         return $f === null ? null : ['symbol' => $f->symbol, 'text' => $f->text];
     }
 
+    /** @return list<array<string, string>> */
+    private static function hintsArray(Diagnostic $d): array
+    {
+        return array_map(
+            static fn (Hint $h): array => ['kind' => $h->kind, 'message' => $h->message, 'replacement' => $h->replacement],
+            $d->hints,
+        );
+    }
+
     /** @return array<string, mixed> */
     private static function jsonObject(Diagnostic $d): array
     {
@@ -311,7 +456,7 @@ final class Diagnostics
         return [
             'severity' => $d->severity, 'code' => $d->code, 'message' => $d->message, 'label' => $d->label,
             'source' => $d->source, 'range' => $where, 'found' => self::foundArray($d->found),
-            'expected' => array_values($d->expected),
+            'expected' => array_values($d->expected), 'hints' => self::hintsArray($d),
         ];
     }
 
@@ -329,7 +474,7 @@ final class Diagnostics
             'range' => ['start' => $start, 'end' => $end], 'severity' => 1, 'code' => $d->code, 'source' => $tool,
             'message' => $d->message,
             'data' => ['file' => $d->source, 'label' => $d->label, 'found' => self::foundArray($d->found),
-                'expected' => array_values($d->expected)],
+                'expected' => array_values($d->expected), 'hints' => self::hintsArray($d)],
         ];
     }
 

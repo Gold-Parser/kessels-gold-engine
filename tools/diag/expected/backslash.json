@@ -1,1 +1,1 @@
-{"severity":"error","code":"lexical-error","message":"unexpected character `\\`","label":"not recognised","source":"backslash.input","range":{"start":{"offset":2,"line":1,"column":3},"end":{"offset":3,"line":1,"column":4}},"found":{"symbol":"Error","text":"\\"},"expected":[]}
+{"severity":"error","code":"lexical-error","message":"unexpected character `\\`","label":"not recognised","source":"backslash.input","range":{"start":{"offset":2,"line":1,"column":3},"end":{"offset":3,"line":1,"column":4}},"found":{"symbol":"Error","text":"\\"},"expected":[],"hints":[]}

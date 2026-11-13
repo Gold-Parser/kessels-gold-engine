@@ -5,6 +5,7 @@
 require 'gold_engine'
 require 'gold_engine/tree'
 require_relative 'Stmts_grammar'
+require_relative 'Kw_grammar'
 
 include GoldEngine
 
@@ -54,4 +55,32 @@ begin
   puts 'unknown sync token: accepted (wrong)'
 rescue ArgumentError
   puts 'unknown sync token: rejected'
+end
+
+# "did you mean": the Kw grammar has keywords next to an identifier class (see tools/pgt/make_kw_grammar.py)
+kw_grammar = KwGrammar.create
+HINT_CASES = [
+  'if x thne y = 1;',
+  'while x dp y = 1;',
+  'if x THEN y = 1;',
+  'if x thn y = 1;',
+  'if x thenn y = 1;',
+  'if x qqqq y = 1;',
+  'if x then;',
+  'print 1',
+  'while x d y = 1;',
+  'pritn 1;',
+  'print if;',
+  'if x then y = 1; while (x dooo'
+].freeze
+
+HINT_CASES.each_with_index do |source, index|
+  text = Utf16Text.from_string(source)
+  result = Parser.new(kw_grammar, trim_reductions: true).parse(text)
+  diagnostic = Diagnostics.diagnose(kw_grammar, result, 'input.txt')
+  puts "== hint #{index + 1}: #{source} =="
+  puts Diagnostics.render_text(diagnostic, text)
+  puts "json:\n#{Diagnostics.render_json(diagnostic)}"
+  puts "lsp:\n#{Diagnostics.render_lsp(diagnostic)}"
+  puts
 end

@@ -93,6 +93,14 @@ pub struct Found {
     pub text: Option<String>,
 }
 
+/// A suggestion: `kind` is `did-you-mean`; `replacement` would replace the diagnostic's range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub kind: &'static str,
+    pub message: String,
+    pub replacement: String,
+}
+
 /// Structured error (see docs/DIAGNOSTICS.md): the data step of [`format_error`]. `range`, `found` and `label` are
 /// `None` without a token; `expected` holds terminal names (EOF is "EOF") and is empty unless the error is a syntax
 /// error. `code` is `syntax-error`, `lexical-error`, `tokenizer-error`, `comment-error` or `memory-error`.
@@ -106,6 +114,99 @@ pub struct Diagnostic {
     pub range: Option<Range>,
     pub found: Option<Found>,
     pub expected: Vec<String>,
+    /// Suggestions such as "did you mean".
+    pub hints: Vec<Hint>,
+}
+
+const MAX_SUGGEST_UNITS: usize = 64;
+
+/// ASCII lower case, so that every language port compares the same way.
+fn fold(unit: u16) -> u16 {
+    if (65..=90).contains(&unit) {
+        unit + 32
+    } else {
+        unit
+    }
+}
+
+/// ASCII letters, digits and `_`, not starting with a digit.
+fn word_like(units: &[u16]) -> bool {
+    !units.is_empty()
+        && !(48..=57).contains(&units[0])
+        && units.iter().all(|&u| (65..=90).contains(&u) || (97..=122).contains(&u) || (48..=57).contains(&u) || u == 95)
+}
+
+/// Optimal-string-alignment (Damerau-Levenshtein) distance of two unit slices, ASCII case-insensitive: insertions,
+/// deletions, substitutions and swaps of two neighbouring units each cost 1.
+pub fn edit_distance(left: &[u16], right: &[u16]) -> usize {
+    let a: Vec<u16> = left.iter().map(|&u| fold(u)).collect();
+    let b: Vec<u16> = right.iter().map(|&u| fold(u)).collect();
+    let mut previous2: Vec<usize> = vec![0; b.len() + 1];
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row = vec![0usize; b.len() + 1];
+        row[0] = i;
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            row[j] = (previous[j] + 1).min(row[j - 1] + 1).min(previous[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                row[j] = row[j].min(previous2[j - 2] + 1);
+            }
+        }
+        previous2 = previous;
+        previous = row;
+    }
+    previous[b.len()]
+}
+
+/// Does the grammar's DFA read exactly `units` as one token of `symbol`? True for a keyword spelled as its terminal's
+/// name, false for a class such as `Number` whose name is not text it matches.
+pub fn lexes_as(grammar: &Grammar, symbol: usize, units: &[u16]) -> bool {
+    let mut state = grammar.initial_dfa_state;
+    for &unit in units {
+        match grammar.dfa_states[state].edges.iter().find(|e| e.character_set.contains(unit)) {
+            Some(edge) => state = edge.target_state,
+            None => return false,
+        }
+    }
+    grammar.dfa_states[state].accept_symbol == Some(symbol)
+}
+
+/// The expected keyword closest to a misspelled word, or `None`. Candidates are the expected terminals whose name is
+/// a word that the grammar's own DFA reads back as that terminal (so `then`, not `Number`); the found text must be a
+/// word of 2 to 64 units that is not itself a keyword spelled correctly. The distance must not exceed
+/// `max(1, max(found length, candidate length) / 3)`; the nearest wins, the first in index order on a tie.
+pub fn did_you_mean(grammar: &Grammar, found_symbol: usize, found: &[u16], expected: &[usize]) -> Option<Hint> {
+    if found.len() < 2 || found.len() > MAX_SUGGEST_UNITS || !word_like(found) {
+        return None;
+    }
+    let own: Vec<u16> = grammar.symbols[found_symbol].name.encode_utf16().collect();
+    if own == found {
+        return None; // a keyword spelled correctly, just in the wrong place
+    }
+    let mut best: Option<(usize, &str)> = None;
+    for &symbol in expected {
+        let entry = &grammar.symbols[symbol];
+        if entry.kind != SymbolKind::Terminal || symbol == found_symbol {
+            continue;
+        }
+        let units: Vec<u16> = entry.name.encode_utf16().collect();
+        if units.len() < 2 || !word_like(&units) || !lexes_as(grammar, symbol, &units) {
+            continue;
+        }
+        let distance = edit_distance(found, &units);
+        if (distance == 0 && units == found) || distance > 1.max(found.len().max(units.len()) / 3) {
+            continue;
+        }
+        if best.map_or(true, |(d, _)| distance < d) {
+            best = Some((distance, &entry.name));
+        }
+    }
+    best.map(|(_, name)| Hint {
+        kind: "did-you-mean",
+        message: format!("did you mean `{name}`?"),
+        replacement: name.to_string(),
+    })
 }
 
 /// Data step of [`format_error`]: a [`Diagnostic`] for a failed parse, `None` when it was accepted. Needs no source text.
@@ -124,12 +225,14 @@ pub fn diagnose(grammar: &Grammar, result: &ParseResult<'_>, source_name: &str) 
             range: None,
             found: None,
             expected: Vec::new(),
+            hints: Vec::new(),
         });
     }
     let token = result.token.as_ref();
     let data = token.and_then(|t| t.data);
     let shown = data.map(quote);
     let mut expected_names = Vec::new();
+    let mut hints = Vec::new();
     let (code, message, label) = match status {
         ParseStatus::SyntaxError => {
             let found = shown.clone().unwrap_or_else(|| "end of input".to_string());
@@ -140,6 +243,9 @@ pub fn diagnose(grammar: &Grammar, result: &ParseResult<'_>, source_name: &str) 
             };
             let names: Vec<String> = expected.iter().map(|&s| symbol_name(grammar, s)).collect();
             expected_names = expected.iter().map(|&s| grammar.symbols[s].name.clone()).collect();
+            if let (Some(token), Some(data)) = (token, data) {
+                hints.extend(did_you_mean(grammar, token.symbol, data, &expected));
+            }
             let message = if names.is_empty() {
                 format!("unexpected {found}")
             } else {
@@ -175,6 +281,7 @@ pub fn diagnose(grammar: &Grammar, result: &ParseResult<'_>, source_name: &str) 
         range: None,
         found: None,
         expected: expected_names,
+        hints,
     };
     if let Some(token) = token {
         diagnostic.label = Some(label);
@@ -213,6 +320,10 @@ pub fn render_text(diagnostic: &Diagnostic, text: &Utf16Text) -> String {
         diagnostic.label.as_deref().unwrap_or(""),
         &diagnostic.source,
     ));
+    let pad = " ".repeat(range.start.line.to_string().len());
+    for hint in &diagnostic.hints {
+        lines.push(format!("{pad} = help: {}", hint.message));
+    }
     lines.join("\n")
 }
 
@@ -311,6 +422,21 @@ fn expected_json(d: &Diagnostic) -> Json {
     Json::Arr(d.expected.iter().map(|n| Json::Str(n.clone())).collect())
 }
 
+fn hints_json(d: &Diagnostic) -> Json {
+    Json::Arr(
+        d.hints
+            .iter()
+            .map(|h| {
+                Json::Obj(vec![
+                    ("kind", Json::Str(h.kind.to_string())),
+                    ("message", Json::Str(h.message.clone())),
+                    ("replacement", Json::Str(h.replacement.clone())),
+                ])
+            })
+            .collect(),
+    )
+}
+
 fn json_object(d: &Diagnostic) -> Json {
     let range = d.range.as_ref().map_or(Json::Null, |r| {
         Json::Obj(vec![("start", position_json(&r.start)), ("end", position_json(&r.end))])
@@ -324,6 +450,7 @@ fn json_object(d: &Diagnostic) -> Json {
         ("range", range),
         ("found", found_json(&d.found)),
         ("expected", expected_json(d)),
+        ("hints", hints_json(d)),
     ])
 }
 
@@ -351,6 +478,7 @@ fn lsp_object(d: &Diagnostic, tool: &str) -> Json {
                 ("label", opt_str(&d.label)),
                 ("found", found_json(&d.found)),
                 ("expected", expected_json(d)),
+                ("hints", hints_json(d)),
             ]),
         ),
     ])

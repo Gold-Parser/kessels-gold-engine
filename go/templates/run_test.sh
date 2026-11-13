@@ -22,7 +22,7 @@ python3 "$pgt/pgt_expand.py" "$here/Go - Kessels - Engine grammar.go.pgt" "$pgt/
 cp "$here/ast_test.go" "$work/ast/main.go"; sed 's/^module calc/module asttest/' "$work/app/go.mod" > "$work/ast/go.mod"
 (cd "$work/ast" &&  go vet ./... && go build -o "$work/asttest" .) >"$work/build-ast.log" 2>&1 || { tail -30 "$work/build-ast.log"; echo "FAIL go templates (build ast)"; exit 1; }
 mkdir -p "$work/rec"
-python3 "$pgt/pgt_expand.py" "$here/Go - Kessels - Engine grammar.go.pgt" "$pgt/stmts_grammar.json" "$work/rec/Stmts_grammar.go" || { echo "FAIL go templates (expand stmts)"; exit 1; }
+python3 "$pgt/pgt_expand.py" "$here/Go - Kessels - Engine grammar.go.pgt" "$pgt/stmts_grammar.json" "$work/rec/Stmts_grammar.go" && python3 "$pgt/pgt_expand.py" "$here/Go - Kessels - Engine grammar.go.pgt" "$pgt/kw_grammar.json" "$work/rec/Kw_grammar.go.tmp" && mkdir -p "$work/rec/kw" && sed 's/^package main/package kw/' "$work/rec/Kw_grammar.go.tmp" > "$work/rec/kw/Kw_grammar.go" && rm "$work/rec/Kw_grammar.go.tmp" || { echo "FAIL go templates (expand stmts)"; exit 1; }
 cp "$here/recover_test.go" "$work/rec/main.go"; sed 's/^module calc/module rectest/' "$work/app/go.mod" > "$work/rec/go.mod"
 (cd "$work/rec" && go vet ./... && go build -o "$work/rectest" .) >"$work/build-rec.log" 2>&1 || { tail -30 "$work/build-rec.log"; echo "FAIL go templates (build recover)"; exit 1; }
 (cd "$work/app" && go vet ./... && go build -o "$work/calc" . ) >"$work/build.log" 2>&1 || { tail -30 "$work/build.log"; echo "FAIL go templates (build)"; exit 1; }

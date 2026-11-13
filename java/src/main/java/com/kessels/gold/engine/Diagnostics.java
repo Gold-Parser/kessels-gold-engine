@@ -67,6 +67,124 @@ public final class Diagnostics {
                 .mapToInt(Integer::intValue).toArray();
     }
 
+    private static final int MAX_SUGGEST_UNITS = 64;
+
+    /** ASCII lower case, so that every language port compares the same way. */
+    private static int fold(int unit) {
+        return unit >= 65 && unit <= 90 ? unit + 32 : unit;
+    }
+
+    /** ASCII letters, digits and _, not starting with a digit. */
+    private static boolean wordLike(int[] units) {
+        if (units.length == 0 || (units[0] >= 48 && units[0] <= 57)) {
+            return false;
+        }
+        for (int u : units) {
+            if (!((u >= 65 && u <= 90) || (u >= 97 && u <= 122) || (u >= 48 && u <= 57) || u == 95)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int[] units(CharSequence text) {
+        int[] units = new int[text.length()];
+        for (int i = 0; i < units.length; i++) {
+            units[i] = text.charAt(i);
+        }
+        return units;
+    }
+
+    /**
+     * Optimal-string-alignment (Damerau-Levenshtein) distance of two unit arrays, ASCII case-insensitive: insertions,
+     * deletions, substitutions and swaps of two neighbouring units each cost 1.
+     */
+    public static int editDistance(int[] left, int[] right) {
+        int n = left.length;
+        int m = right.length;
+        int[] a = new int[n];
+        int[] b = new int[m];
+        for (int i = 0; i < n; i++) {
+            a[i] = fold(left[i]);
+        }
+        for (int j = 0; j < m; j++) {
+            b[j] = fold(right[j]);
+        }
+        int[] previous2 = new int[m + 1];
+        int[] previous = new int[m + 1];
+        for (int j = 0; j <= m; j++) {
+            previous[j] = j;
+        }
+        for (int i = 1; i <= n; i++) {
+            int[] row = new int[m + 1];
+            row[0] = i;
+            for (int j = 1; j <= m; j++) {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                row[j] = Math.min(Math.min(previous[j] + 1, row[j - 1] + 1), previous[j - 1] + cost);
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    row[j] = Math.min(row[j], previous2[j - 2] + 1);
+                }
+            }
+            previous2 = previous;
+            previous = row;
+        }
+        return previous[m];
+    }
+
+    /**
+     * Does the grammar's DFA read exactly {@code units} as one token of {@code symbol}? True for a keyword spelled as
+     * its terminal's name, false for a class such as Number whose name is not text it matches.
+     */
+    public static boolean lexesAs(Grammar grammar, int symbol, int[] units) {
+        int state = grammar.initialDfaState();
+        for (int unit : units) {
+            DfaEdge edge = grammar.dfaStates()[state].findEdge((char) unit);
+            if (edge == null) {
+                return false;
+            }
+            state = edge.targetState();
+        }
+        return grammar.dfaStates()[state].acceptSymbol() == symbol;
+    }
+
+    /**
+     * The expected keyword closest to a misspelled word, or {@code null}. Candidates are the expected terminals whose
+     * name is a word that the grammar's own DFA reads back as that terminal (so {@code then}, not {@code Number}); the
+     * found text must be a word of 2 to 64 units that is not itself a keyword spelled correctly. The distance must not
+     * exceed max(1, max(found length, candidate length) / 3); the nearest wins, the first in index order on a tie.
+     */
+    public static Diagnostic.Hint didYouMean(Grammar grammar, int foundSymbol, CharSequence found, int[] expected) {
+        int[] word = units(found);
+        if (word.length < 2 || word.length > MAX_SUGGEST_UNITS || !wordLike(word)) {
+            return null;
+        }
+        if (java.util.Arrays.equals(units(grammar.nameOf(foundSymbol)), word)) {
+            return null; // a keyword spelled correctly, just in the wrong place
+        }
+        int bestDistance = -1;
+        String bestName = null;
+        for (int symbol : expected) {
+            if (grammar.symbols()[symbol].kind() != SymbolKind.TERMINAL || symbol == foundSymbol) {
+                continue;
+            }
+            String name = grammar.nameOf(symbol);
+            int[] candidate = units(name);
+            if (candidate.length < 2 || !wordLike(candidate) || !lexesAs(grammar, symbol, candidate)) {
+                continue;
+            }
+            int distance = editDistance(word, candidate);
+            if ((distance == 0 && java.util.Arrays.equals(candidate, word))
+                    || distance > Math.max(1, Math.max(word.length, candidate.length) / 3)) {
+                continue;
+            }
+            if (bestName == null || distance < bestDistance) {
+                bestDistance = distance;
+                bestName = name;
+            }
+        }
+        return bestName == null ? null : new Diagnostic.Hint("did-you-mean", "did you mean `" + bestName + "`?", bestName);
+    }
+
     /** Data step of {@link #formatError}: a {@link Diagnostic} for a failed parse, {@code null} when it was accepted. */
     public static Diagnostic diagnose(Grammar grammar, ParseResult result, String sourceName) {
         ParseStatus status = result.status();
@@ -74,7 +192,7 @@ public final class Diagnostics {
             return null;
         }
         if (status == ParseStatus.MEMORY_ERROR) {
-            return new Diagnostic("error", "memory-error", "out of memory", null, sourceName, null, null, List.of());
+            return new Diagnostic("error", "memory-error", "out of memory", null, sourceName, null, null, List.of(), List.of());
         }
         Token token = result.token();
         CharSequence data = token == null ? null : token.data();
@@ -83,6 +201,7 @@ public final class Diagnostics {
         String label;
         String code;
         List<String> expectedNames = new ArrayList<>();
+        List<Diagnostic.Hint> hints = List.of();
         switch (status) {
             case SYNTAX_ERROR -> {
                 String found = shown != null ? shown : "end of input";
@@ -93,6 +212,10 @@ public final class Diagnostics {
                 for (int symbol : expected) {
                     names.add(symbolName(grammar, symbol));
                     expectedNames.add(grammar.nameOf(symbol));
+                }
+                if (token != null && data != null) {
+                    Diagnostic.Hint hint = didYouMean(grammar, token.symbol(), data, expected);
+                    hints = hint == null ? List.of() : List.of(hint);
                 }
                 message = names.isEmpty() ? "unexpected " + found : "expected " + list(names) + ", found " + found;
                 label = names.size() == 1 ? "expected " + names.get(0) + " here"
@@ -116,14 +239,14 @@ public final class Diagnostics {
             }
         }
         if (token == null) {
-            return new Diagnostic("error", code, message, null, sourceName, null, null, expectedNames);
+            return new Diagnostic("error", code, message, null, sourceName, null, null, expectedNames, List.of());
         }
         Diagnostic.Range where = new Diagnostic.Range(
                 new Diagnostic.Position(token.offset(), token.line(), token.column()),
                 new Diagnostic.Position(token.endOffset(), token.endLine(), token.endColumn()));
         String text = data == null ? null : wellFormed(data);
         return new Diagnostic("error", code, message, label, sourceName, where,
-                new Diagnostic.Found(grammar.nameOf(token.symbol()), text), expectedNames);
+                new Diagnostic.Found(grammar.nameOf(token.symbol()), text), expectedNames, hints);
     }
 
     /** Every error of a parse: the recovered errors in input order, or the single error, or an empty list. */
@@ -150,6 +273,10 @@ public final class Diagnostics {
         lines.add(head);
         lines.addAll(snippet(text, where.start().line(), where.start().column(), where.end().offset() - where.start().offset(),
                 diagnostic.label() == null ? "" : diagnostic.label(), diagnostic.source()));
+        String pad = " ".repeat(Integer.toString(where.start().line()).length());
+        for (Diagnostic.Hint hint : diagnostic.hints()) {
+            lines.add(pad + " = help: " + hint.message());
+        }
         return String.join("\n", lines);
     }
 
@@ -263,11 +390,20 @@ public final class Diagnostics {
         return f == null ? null : map("symbol", f.symbol(), "text", f.text());
     }
 
+    private static List<Object> hintsList(Diagnostic d) {
+        List<Object> out = new ArrayList<>();
+        for (Diagnostic.Hint h : d.hints()) {
+            out.add(map("kind", h.kind(), "message", h.message(), "replacement", h.replacement()));
+        }
+        return out;
+    }
+
     private static Object jsonObject(Diagnostic d) {
         Object range = d.range() == null ? null
                 : map("start", positionObject(d.range().start()), "end", positionObject(d.range().end()));
         return map("severity", d.severity(), "code", d.code(), "message", d.message(), "label", d.label(),
-                "source", d.source(), "range", range, "found", foundObject(d.found()), "expected", d.expected());
+                "source", d.source(), "range", range, "found", foundObject(d.found()), "expected", d.expected(),
+                "hints", hintsList(d));
     }
 
     private static Object lspObject(Diagnostic d, String tool) {
@@ -283,7 +419,7 @@ public final class Diagnostics {
         return map("range", map("start", start, "end", end), "severity", 1, "code", d.code(), "source", tool,
                 "message", d.message(),
                 "data", map("file", d.source(), "label", d.label(), "found", foundObject(d.found()),
-                        "expected", d.expected()));
+                        "expected", d.expected(), "hints", hintsList(d)));
     }
 
     /** One diagnostic as a JSON object: severity code message label source range found expected. */

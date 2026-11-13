@@ -22,6 +22,39 @@ public final class RecoverTest {
         return name.toString();
     }
 
+    /** "did you mean": the Kw grammar has keywords next to an identifier class (see tools/pgt/make_kw_grammar.py). */
+    private static void hintCases() {
+        Grammar kw = KwGrammar.create();
+        String[] sources = {
+            "if x thne y = 1;",
+            "while x dp y = 1;",
+            "if x THEN y = 1;",
+            "if x thn y = 1;",
+            "if x thenn y = 1;",
+            "if x qqqq y = 1;",
+            "if x then;",
+            "print 1",
+            "while x d y = 1;",
+            "pritn 1;",
+            "print if;",
+            "if x then y = 1; while (x dooo",
+        };
+        int number = 0;
+        for (String source : sources) {
+            number++;
+            Utf16Text text = Utf16Text.fromString(source);
+            ParseResult result = new Parser(kw).parse(text, ParserOptions.defaults().withTrimReductions(true));
+            Diagnostic diagnostic = Diagnostics.diagnose(kw, result, "input.txt");
+            System.out.println("== hint " + number + ": " + source + " ==");
+            System.out.println(Diagnostics.renderText(diagnostic, text));
+            System.out.println("json:");
+            System.out.println(Diagnostics.renderJson(diagnostic, false));
+            System.out.println("lsp:");
+            System.out.println(Diagnostics.renderLsp(diagnostic, false));
+            System.out.println();
+        }
+    }
+
     public static void main(String[] args) {
         Grammar grammar = StmtsGrammar.create();
         String[] sync = {";", "}"};
@@ -68,5 +101,6 @@ public final class RecoverTest {
         } catch (IllegalArgumentException e) {
             System.out.println("unknown sync token: rejected");
         }
+        hintCases();
     }
 }

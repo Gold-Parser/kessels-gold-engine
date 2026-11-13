@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "Kw_grammar.hpp"
 #include "Stmts_grammar.hpp"
 #include "kessels/gold/diagnostics.hpp"
 #include "kessels/gold/parser.hpp"
@@ -90,6 +91,37 @@ int main() {
         std::cout << "unknown sync token: accepted (wrong)\n";
     } catch (const std::invalid_argument&) {
         std::cout << "unknown sync token: rejected\n";
+    }
+
+    // "did you mean": the Kw grammar has keywords next to an identifier class (see tools/pgt/make_kw_grammar.py)
+    const auto kw_grammar = KwGrammar::create();
+    const Parser kw_parser(kw_grammar);
+    const std::vector<std::u16string> hint_cases{
+        u"if x thne y = 1;",
+        u"while x dp y = 1;",
+        u"if x THEN y = 1;",
+        u"if x thn y = 1;",
+        u"if x thenn y = 1;",
+        u"if x qqqq y = 1;",
+        u"if x then;",
+        u"print 1",
+        u"while x d y = 1;",
+        u"pritn 1;",
+        u"print if;",
+        u"if x then y = 1; while (x dooo",
+    };
+    number = 0;
+    for (const std::u16string& source : hint_cases) {
+        ++number;
+        ParserOptions options;
+        options.trim_reductions = true;
+        const auto text = kessels::gold::Utf16Text::from_string(source);
+        const auto result = kw_parser.parse(text, options);
+        const auto diagnostic = *kessels::gold::diagnose(kw_grammar, result, "input.txt");
+        std::cout << "== hint " << number << ": " << utf16_to_utf8(source) << " ==\n";
+        std::cout << kessels::gold::render_text(diagnostic, *text) << "\n";
+        std::cout << "json:\n" << kessels::gold::render_json(diagnostic) << "\n";
+        std::cout << "lsp:\n" << kessels::gold::render_lsp(diagnostic) << "\n\n";
     }
     return 0;
 }

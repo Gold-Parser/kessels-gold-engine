@@ -21,6 +21,7 @@ python3 "$pgt/pgt_expand.py" "$here/C# - Kessels - Engine grammar.cs.pgt" "$pgt/
 cp "$here/AstTest.cs" "$work/ast/"; cp "$work/app/Calc.csproj" "$work/ast/AstTest.csproj"
 (cd "$work/ast" && dotnet build -c Release -o "$work/astbin" -v q -p:RestoreSources="$work/empty" >"$work/build.log" 2>&1) || { tail -20 "$work/build.log"; echo "FAIL csharp templates (build ast)"; exit 1; }
 mkdir -p "$work/rec" && python3 "$pgt/pgt_expand.py" "$here/C# - Kessels - Engine grammar.cs.pgt" "$pgt/stmts_grammar.json" "$work/rec/StmtsGrammar.cs" \
+  && python3 "$pgt/pgt_expand.py" "$here/C# - Kessels - Engine grammar.cs.pgt" "$pgt/kw_grammar.json" "$work/rec/KwGrammar.cs" \
   && cp "$here/RecoverTest.cs" "$work/rec/" && cp "$work/app/Calc.csproj" "$work/rec/RecoverTest.csproj" || { echo "FAIL csharp templates (expand stmts)"; exit 1; }
 (cd "$work/rec" && dotnet build -c Release -o "$work/recbin" -v q -p:RestoreSources="$work/empty" >"$work/build.log" 2>&1) || { tail -20 "$work/build.log"; echo "FAIL csharp templates (build recover)"; exit 1; }
 rm -rf "$root"/csharp/GoldEngine/obj "$root"/csharp/GoldEngine/bin

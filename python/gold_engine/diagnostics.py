@@ -71,13 +71,23 @@ class Found:
 
 
 @dataclass(frozen=True)
+class Hint:
+    """A suggestion attached to a diagnostic. ``kind`` is ``did-you-mean``; ``message`` is the sentence shown to a
+    person (``did you mean `then`?``); ``replacement`` is the text that would replace the diagnostic's ``range``."""
+    kind: str
+    message: str
+    replacement: str
+
+
+@dataclass(frozen=True)
 class Diagnostic:
     """A failed parse as data (see docs/DIAGNOSTICS.md); the renderers turn it into text, JSON or LSP.
 
     ``code`` is one of ``syntax-error``, ``lexical-error``, ``tokenizer-error``, ``comment-error``, ``memory-error``.
     ``message`` is the first line of the text form without ``error: ``, ``label`` the text under the underline.
     ``expected`` are the grammar's names of the terminals that could follow, in index order with ``EOF`` last
-    (empty unless this is a syntax error). ``range``, ``found`` and ``label`` are ``None`` for a memory error."""
+    (empty unless this is a syntax error). ``hints`` are suggestions such as "did you mean" (see :func:`did_you_mean`).
+    ``range``, ``found`` and ``label`` are ``None`` for a memory error."""
     severity: str
     code: str
     message: str
@@ -86,6 +96,81 @@ class Diagnostic:
     range: Range | None
     found: Found | None
     expected: tuple[str, ...]
+    hints: tuple[Hint, ...] = ()
+
+
+MAX_SUGGEST_UNITS = 64  # longer found tokens are not matched
+
+
+def _fold(unit: int) -> int:
+    """ASCII lower case, so that every language port compares the same way."""
+    return unit + 32 if 65 <= unit <= 90 else unit
+
+
+def _word_like(units: "list[int] | tuple[int, ...]") -> bool:
+    """ASCII letters, digits and ``_``, not starting with a digit."""
+    return bool(units) and not 48 <= units[0] <= 57 and all(
+        65 <= u <= 90 or 97 <= u <= 122 or 48 <= u <= 57 or u == 95 for u in units)
+
+
+def edit_distance(a: "list[int] | tuple[int, ...]", b: "list[int] | tuple[int, ...]") -> int:
+    """Optimal-string-alignment (Damerau-Levenshtein) distance between two unit sequences, ASCII case-insensitive:
+    insertions, deletions, substitutions and swaps of two neighbouring units each cost 1."""
+    a = [_fold(u) for u in a]
+    b = [_fold(u) for u in b]
+    previous2: list[int] = []
+    previous = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        row = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            row[j] = min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                row[j] = min(row[j], previous2[j - 2] + 1)
+        previous2, previous = previous, row
+    return previous[len(b)]
+
+
+def lexes_as(grammar: Grammar, symbol: int, units: "list[int] | tuple[int, ...]") -> bool:
+    """Does the grammar's DFA read exactly ``units`` as one token of ``symbol``? True for a keyword spelled as its
+    terminal's name, false for a class such as ``Number`` whose name is not text it matches."""
+    state = grammar.initial_dfa_state
+    for unit in units:
+        for edge in grammar.dfa_states[state].edges:
+            if edge.character_set.contains(unit):
+                state = edge.target_state
+                break
+        else:
+            return False
+    return grammar.dfa_states[state].accept_symbol == symbol
+
+
+def did_you_mean(grammar: Grammar, found_symbol: int, found: "list[int] | tuple[int, ...]",
+                 expected: "list[int]") -> "Hint | None":
+    """The expected keyword closest to a misspelled word, or ``None``. Candidates are the expected terminals whose
+    name is a word that the grammar's own DFA reads back as that terminal (so ``then``, not ``Number``); the found
+    text must be a word of 2 to 64 units that is not itself a keyword spelled correctly. Distance is :func:`edit_distance`; it must not exceed
+    ``max(1, max(len(found), len(candidate)) // 3)``; the nearest wins, the first in index order on a tie."""
+    if not 2 <= len(found) <= MAX_SUGGEST_UNITS or not _word_like(found):
+        return None
+    if [ord(c) for c in grammar.symbols[found_symbol].name] == list(found):
+        return None  # a keyword spelled correctly, just in the wrong place
+    best: tuple[int, str] | None = None
+    for symbol in expected:
+        entry = grammar.symbols[symbol]
+        if entry.kind is not SymbolKind.TERMINAL or symbol == found_symbol:
+            continue
+        units = [ord(c) for c in entry.name] if entry.name.isascii() else []
+        if len(units) < 2 or not _word_like(units) or not lexes_as(grammar, symbol, units):
+            continue
+        distance = edit_distance(found, units)
+        if (distance == 0 and units == list(found)) or distance > max(1, max(len(found), len(units)) // 3):
+            continue
+        if best is None or distance < best[0]:
+            best = (distance, entry.name)
+    if best is None:
+        return None
+    return Hint("did-you-mean", f"did you mean `{best[1]}`?", best[1])
 
 
 def diagnose(grammar: Grammar, result: ParseResult, source_name: str = "<input>") -> Diagnostic | None:
@@ -99,12 +184,16 @@ def diagnose(grammar: Grammar, result: ParseResult, source_name: str = "<input>"
     data = token.data if token is not None else None
     shown = _quote(data) if data is not None else None
     expected_names: list[str] = []
+    hints: tuple[Hint, ...] = ()
     if status is ParseStatus.SYNTAX_ERROR:
         found_text = shown if shown is not None else "end of input"
         expected = (exact_expected_symbols(grammar, result.lalr_stack) if result.lalr_stack
                     else expected_symbols(grammar, result.lalr_state))
         names = [_name(grammar, s) for s in expected]
         expected_names = [grammar.symbols[s].name for s in expected]
+        if token is not None and data is not None:
+            hint = did_you_mean(grammar, token.symbol, list(data), expected)
+            hints = (hint,) if hint is not None else ()
         if names:
             message = f"expected {_list(names)}, found {found_text}"
         else:
@@ -126,7 +215,7 @@ def diagnose(grammar: Grammar, result: ParseResult, source_name: str = "<input>"
                   Position(token.end_offset, token.end_line, token.end_column))
     text = None if data is None else data.tobytes().decode("utf-16-le", "replace")
     return Diagnostic("error", code, message, label, source_name, where,
-                      Found(grammar.symbols[token.symbol].name, text), tuple(expected_names))
+                      Found(grammar.symbols[token.symbol].name, text), tuple(expected_names), hints)
 
 
 def diagnose_all(grammar: Grammar, result: ParseResult, source_name: str = "<input>") -> list[Diagnostic]:
@@ -143,8 +232,11 @@ def render_text(diagnostic: Diagnostic, text: Utf16Text) -> str:
     if where is None:
         return head
     length = where.end.offset - where.start.offset
-    return "\n".join([head] + _snippet(text, where.start.line, where.start.column, length, diagnostic.label or "",
-                                       diagnostic.source))
+    lines = [head] + _snippet(text, where.start.line, where.start.column, length, diagnostic.label or "",
+                              diagnostic.source)
+    pad = " " * len(str(where.start.line))
+    lines += [f"{pad} = help: {hint.message}" for hint in diagnostic.hints]
+    return "\n".join(lines)
 
 
 def format_error(grammar: Grammar, result: ParseResult, text: Utf16Text, source_name: str = "<input>") -> str | None:
@@ -207,10 +299,14 @@ def _found(found: Found | None) -> dict | None:
     return None if found is None else {"symbol": found.symbol, "text": found.text}
 
 
+def _hints(d: Diagnostic) -> list:
+    return [{"kind": h.kind, "message": h.message, "replacement": h.replacement} for h in d.hints]
+
+
 def _json_object(d: Diagnostic) -> dict:
     where = None if d.range is None else {"start": _position(d.range.start), "end": _position(d.range.end)}
     return {"severity": d.severity, "code": d.code, "message": d.message, "label": d.label, "source": d.source,
-            "range": where, "found": _found(d.found), "expected": list(d.expected)}
+            "range": where, "found": _found(d.found), "expected": list(d.expected), "hints": _hints(d)}
 
 
 def _lsp_object(d: Diagnostic, tool: str) -> dict:
@@ -221,7 +317,8 @@ def _lsp_object(d: Diagnostic, tool: str) -> dict:
         start = {"line": d.range.start.line - 1, "character": d.range.start.column - 1}
         end = {"line": d.range.end.line - 1, "character": d.range.end.column - 1}
     return {"range": {"start": start, "end": end}, "severity": 1, "code": d.code, "source": tool, "message": d.message,
-            "data": {"file": d.source, "label": d.label, "found": _found(d.found), "expected": list(d.expected)}}
+            "data": {"file": d.source, "label": d.label, "found": _found(d.found), "expected": list(d.expected),
+                     "hints": _hints(d)}}
 
 
 def render_json(diagnostic: Diagnostic, pretty: bool = False) -> str:

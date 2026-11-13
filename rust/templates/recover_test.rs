@@ -2,8 +2,12 @@
 //! The output is compared with tools/pgt/recover_expected.txt, which every language reproduces.
 #![allow(non_snake_case)]
 
-use gold_engine::{diagnose_all, format_errors, render_json_list, render_lsp_list, tree, ParseOptions, Parser, Utf16Text};
+use gold_engine::{
+    diagnose, diagnose_all, format_errors, render_json, render_json_list, render_lsp, render_lsp_list, render_text, tree,
+    ParseOptions, Parser, Utf16Text,
+};
 
+mod Kw_grammar;
 mod Stmts_grammar;
 
 fn main() {
@@ -56,5 +60,33 @@ fn main() {
         println!("unknown sync token: rejected");
     } else {
         println!("unknown sync token: accepted (wrong)");
+    }
+
+    // "did you mean": the Kw grammar has keywords next to an identifier class (see tools/pgt/make_kw_grammar.py)
+    let kw_grammar = Kw_grammar::create();
+    let kw_parser = Parser::new(&kw_grammar);
+    let hint_cases = [
+        "if x thne y = 1;",
+        "while x dp y = 1;",
+        "if x THEN y = 1;",
+        "if x thn y = 1;",
+        "if x thenn y = 1;",
+        "if x qqqq y = 1;",
+        "if x then;",
+        "print 1",
+        "while x d y = 1;",
+        "pritn 1;",
+        "print if;",
+        "if x then y = 1; while (x dooo",
+    ];
+    for (index, source) in hint_cases.iter().enumerate() {
+        let text = Utf16Text::from_str(source);
+        let result = kw_parser.parse(&text, ParseOptions::default().with_trim_reductions(true));
+        let diagnostic = diagnose(&kw_grammar, &result, "input.txt").expect("a syntax error");
+        println!("== hint {}: {} ==", index + 1, source);
+        println!("{}", render_text(&diagnostic, &text));
+        println!("json:\n{}", render_json(&diagnostic, false));
+        println!("lsp:\n{}", render_lsp(&diagnostic, false, "kessels-gold"));
+        println!();
     }
 }

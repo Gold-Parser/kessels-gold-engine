@@ -25,7 +25,7 @@ optional `ParseTrace` sink replacing the `Debug` flag; same numeric enum values 
 Every engine can render a failed parse as a compiler-style message (expected tokens, the source line, a caret under the
 offending token); output is identical in all languages. The same failure is a `Diagnostic` object (position, expected
 list, message) that renders as text, JSON or an LSP `Diagnostic` (`diagnose` + `render_text` / `render_json` /
-`render_lsp`; templates take `--diagnostics=text|json|json-pretty|lsp`). See `docs/DIAGNOSTICS.md`.
+`render_lsp`; misspelled keywords get a "did you mean" hint; templates take `--diagnostics=text|json|json-pretty|lsp`). See `docs/DIAGNOSTICS.md`.
 
 ## Token spans, lexer-only and streaming API
 Tokens carry `end_line`/`end_column` and absolute UTF-16 `offset`/`end_offset`. A `Lexer` yields the significant terminals

@@ -18,9 +18,9 @@ error: expected `Number` or `(`, found `;`
 
 1 error found
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
+[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}}]
 
 == 3: 1 2; 3 + ; 4 * ; 5;  [sync ; }] ==
 status: SyntaxError
@@ -48,9 +48,9 @@ error: expected `Number` or `(`, found `;`
 
 3 errors found
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `2`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":2,"line":1,"column":3},"end":{"offset":3,"line":1,"column":4}},"found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":";","text":";"},"expected":["Number","("]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":15,"line":1,"column":16},"end":{"offset":16,"line":1,"column":17}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `2`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":2,"line":1,"column":3},"end":{"offset":3,"line":1,"column":4}},"found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"],"hints":[]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":15,"line":1,"column":16},"end":{"offset":16,"line":1,"column":17}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `2`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"]}},{"range":{"start":{"line":0,"character":9},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}},{"range":{"start":{"line":0,"character":15},"end":{"line":0,"character":16}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
+[{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `2`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"],"hints":[]}},{"range":{"start":{"line":0,"character":9},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}},{"range":{"start":{"line":0,"character":15},"end":{"line":0,"character":16}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}}]
 
 == 4: { 1 + ; 2; } 3;  [sync ; }] ==
 status: SyntaxError
@@ -66,9 +66,9 @@ error: expected `Number` or `(`, found `;`
 
 1 error found
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":6,"line":1,"column":7},"end":{"offset":7,"line":1,"column":8}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":6,"line":1,"column":7},"end":{"offset":7,"line":1,"column":8}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
+[{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}}]
 
 == 5: 1 + 2; $ 3; 4 @ 5;  [sync ; }] ==
 status: LexicalError
@@ -96,9 +96,9 @@ error: expected `+`, `-`, `*` or `;`, found `5`
 
 3 errors found
 json:
-[{"severity":"error","code":"lexical-error","message":"unexpected character `$`","label":"not recognised","source":"input.txt","range":{"start":{"offset":7,"line":1,"column":8},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"Error","text":"$"},"expected":[]},{"severity":"error","code":"lexical-error","message":"unexpected character `@`","label":"not recognised","source":"input.txt","range":{"start":{"offset":14,"line":1,"column":15},"end":{"offset":15,"line":1,"column":16}},"found":{"symbol":"Error","text":"@"},"expected":[]},{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `5`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":16,"line":1,"column":17},"end":{"offset":17,"line":1,"column":18}},"found":{"symbol":"Number","text":"5"},"expected":["+","-","*",";"]}]
+[{"severity":"error","code":"lexical-error","message":"unexpected character `$`","label":"not recognised","source":"input.txt","range":{"start":{"offset":7,"line":1,"column":8},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"Error","text":"$"},"expected":[],"hints":[]},{"severity":"error","code":"lexical-error","message":"unexpected character `@`","label":"not recognised","source":"input.txt","range":{"start":{"offset":14,"line":1,"column":15},"end":{"offset":15,"line":1,"column":16}},"found":{"symbol":"Error","text":"@"},"expected":[],"hints":[]},{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `5`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":16,"line":1,"column":17},"end":{"offset":17,"line":1,"column":18}},"found":{"symbol":"Number","text":"5"},"expected":["+","-","*",";"],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"severity":1,"code":"lexical-error","source":"kessels-gold","message":"unexpected character `$`","data":{"file":"input.txt","label":"not recognised","found":{"symbol":"Error","text":"$"},"expected":[]}},{"range":{"start":{"line":0,"character":14},"end":{"line":0,"character":15}},"severity":1,"code":"lexical-error","source":"kessels-gold","message":"unexpected character `@`","data":{"file":"input.txt","label":"not recognised","found":{"symbol":"Error","text":"@"},"expected":[]}},{"range":{"start":{"line":0,"character":16},"end":{"line":0,"character":17}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `5`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"5"},"expected":["+","-","*",";"]}}]
+[{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":8}},"severity":1,"code":"lexical-error","source":"kessels-gold","message":"unexpected character `$`","data":{"file":"input.txt","label":"not recognised","found":{"symbol":"Error","text":"$"},"expected":[],"hints":[]}},{"range":{"start":{"line":0,"character":14},"end":{"line":0,"character":15}},"severity":1,"code":"lexical-error","source":"kessels-gold","message":"unexpected character `@`","data":{"file":"input.txt","label":"not recognised","found":{"symbol":"Error","text":"@"},"expected":[],"hints":[]}},{"range":{"start":{"line":0,"character":16},"end":{"line":0,"character":17}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `5`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"5"},"expected":["+","-","*",";"],"hints":[]}}]
 
 == 6: (1 +; 2; 3;  [sync ; }] ==
 status: SyntaxError
@@ -114,9 +114,9 @@ error: expected `Number` or `(`, found `;`
 
 1 error found
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
+[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}}]
 
 == 7: 4; (1 + ; 5;  [sync ; }] ==
 status: SyntaxError
@@ -132,9 +132,9 @@ error: expected `Number` or `(`, found `;`
 
 1 error found
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":8,"line":1,"column":9},"end":{"offset":9,"line":1,"column":10}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":8,"line":1,"column":9},"end":{"offset":9,"line":1,"column":10}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":9}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
+[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":9}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}}]
 
 == 8: 1 + 2  [sync ; }] ==
 status: SyntaxError
@@ -150,9 +150,9 @@ error: expected `+`, `-`, `*` or `;`, found end of input
 
 1 error found
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found end of input","label":"unexpected end of input","source":"input.txt","range":{"start":{"offset":5,"line":1,"column":6},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"]}]
+[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found end of input","label":"unexpected end of input","source":"input.txt","range":{"start":{"offset":5,"line":1,"column":6},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found end of input","data":{"file":"input.txt","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"]}}]
+[{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found end of input","data":{"file":"input.txt","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"],"hints":[]}}]
 
 == 9: 1; 2 + 3  [sync ; }] ==
 status: SyntaxError
@@ -168,9 +168,9 @@ error: expected `+`, `-`, `*` or `;`, found end of input
 
 1 error found
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found end of input","label":"unexpected end of input","source":"input.txt","range":{"start":{"offset":8,"line":1,"column":9},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"]}]
+[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found end of input","label":"unexpected end of input","source":"input.txt","range":{"start":{"offset":8,"line":1,"column":9},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":8}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found end of input","data":{"file":"input.txt","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"]}}]
+[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":8}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found end of input","data":{"file":"input.txt","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["+","-","*",";"],"hints":[]}}]
 
 == 10: 1 +\n;\n2 * ;\n3;  [sync ; }] ==
 status: SyntaxError
@@ -194,9 +194,9 @@ error: expected `Number` or `(`, found `;`
 
 2 errors found
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":2,"column":1},"end":{"offset":5,"line":2,"column":2}},"found":{"symbol":";","text":";"},"expected":["Number","("]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":10,"line":3,"column":5},"end":{"offset":11,"line":3,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":2,"column":1},"end":{"offset":5,"line":2,"column":2}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":10,"line":3,"column":5},"end":{"offset":11,"line":3,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}},{"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
+[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}},{"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}}]
 
 == 11: 1 2; 3 + ; 4 * ; 5;  [max_errors=2] ==
 status: SyntaxError
@@ -218,9 +218,9 @@ error: expected `Number` or `(`, found `;`
 
 2 errors found (stopped after 2: too many errors)
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `2`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":2,"line":1,"column":3},"end":{"offset":3,"line":1,"column":4}},"found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+[{"severity":"error","code":"syntax-error","message":"expected `+`, `-`, `*` or `;`, found `2`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":2,"line":1,"column":3},"end":{"offset":3,"line":1,"column":4}},"found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"],"hints":[]},{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `2`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"]}},{"range":{"start":{"line":0,"character":9},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
+[{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+`, `-`, `*` or `;`, found `2`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Number","text":"2"},"expected":["+","-","*",";"],"hints":[]}},{"range":{"start":{"line":0,"character":9},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}}]
 
 == 12: 1 + ; 2;  [no recovery] ==
 status: SyntaxError
@@ -234,8 +234,145 @@ error: expected `Number` or `(`, found `;`
 1 | 1 + ; 2;
   |     ^ unexpected token
 json:
-[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("]}]
+[{"severity":"error","code":"syntax-error","message":"expected `Number` or `(`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}]
 lsp:
-[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("]}}]
+[{"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Number` or `(`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Number","("],"hints":[]}}]
 
 unknown sync token: rejected
+== hint 1: if x thne y = 1; ==
+error: expected `then` or `+`, found `thne`
+ --> input.txt:1:6
+  |
+1 | if x thne y = 1;
+  |      ^^^^ unexpected token
+  = help: did you mean `then`?
+json:
+{"severity":"error","code":"syntax-error","message":"expected `then` or `+`, found `thne`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":5,"line":1,"column":6},"end":{"offset":9,"line":1,"column":10}},"found":{"symbol":"Id","text":"thne"},"expected":["then","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]}
+lsp:
+{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":9}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `then` or `+`, found `thne`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Id","text":"thne"},"expected":["then","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]}}
+
+== hint 2: while x dp y = 1; ==
+error: expected `do` or `+`, found `dp`
+ --> input.txt:1:9
+  |
+1 | while x dp y = 1;
+  |         ^^ unexpected token
+  = help: did you mean `do`?
+json:
+{"severity":"error","code":"syntax-error","message":"expected `do` or `+`, found `dp`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":8,"line":1,"column":9},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":"Id","text":"dp"},"expected":["do","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `do`?","replacement":"do"}]}
+lsp:
+{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `do` or `+`, found `dp`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Id","text":"dp"},"expected":["do","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `do`?","replacement":"do"}]}}
+
+== hint 3: if x THEN y = 1; ==
+error: expected `then` or `+`, found `THEN`
+ --> input.txt:1:6
+  |
+1 | if x THEN y = 1;
+  |      ^^^^ unexpected token
+  = help: did you mean `then`?
+json:
+{"severity":"error","code":"syntax-error","message":"expected `then` or `+`, found `THEN`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":5,"line":1,"column":6},"end":{"offset":9,"line":1,"column":10}},"found":{"symbol":"Id","text":"THEN"},"expected":["then","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]}
+lsp:
+{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":9}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `then` or `+`, found `THEN`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Id","text":"THEN"},"expected":["then","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]}}
+
+== hint 4: if x thn y = 1; ==
+error: expected `then` or `+`, found `thn`
+ --> input.txt:1:6
+  |
+1 | if x thn y = 1;
+  |      ^^^ unexpected token
+  = help: did you mean `then`?
+json:
+{"severity":"error","code":"syntax-error","message":"expected `then` or `+`, found `thn`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":5,"line":1,"column":6},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"Id","text":"thn"},"expected":["then","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]}
+lsp:
+{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":8}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `then` or `+`, found `thn`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Id","text":"thn"},"expected":["then","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]}}
+
+== hint 5: if x thenn y = 1; ==
+error: expected `then` or `+`, found `thenn`
+ --> input.txt:1:6
+  |
+1 | if x thenn y = 1;
+  |      ^^^^^ unexpected token
+  = help: did you mean `then`?
+json:
+{"severity":"error","code":"syntax-error","message":"expected `then` or `+`, found `thenn`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":5,"line":1,"column":6},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":"Id","text":"thenn"},"expected":["then","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]}
+lsp:
+{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `then` or `+`, found `thenn`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Id","text":"thenn"},"expected":["then","+"],"hints":[{"kind":"did-you-mean","message":"did you mean `then`?","replacement":"then"}]}}
+
+== hint 6: if x qqqq y = 1; ==
+error: expected `then` or `+`, found `qqqq`
+ --> input.txt:1:6
+  |
+1 | if x qqqq y = 1;
+  |      ^^^^ unexpected token
+json:
+{"severity":"error","code":"syntax-error","message":"expected `then` or `+`, found `qqqq`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":5,"line":1,"column":6},"end":{"offset":9,"line":1,"column":10}},"found":{"symbol":"Id","text":"qqqq"},"expected":["then","+"],"hints":[]}
+lsp:
+{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":9}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `then` or `+`, found `qqqq`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Id","text":"qqqq"},"expected":["then","+"],"hints":[]}}
+
+== hint 7: if x then; ==
+error: expected `Id`, `print`, `while`, `if` or `{`, found `;`
+ --> input.txt:1:10
+  |
+1 | if x then;
+  |          ^ unexpected token
+json:
+{"severity":"error","code":"syntax-error","message":"expected `Id`, `print`, `while`, `if` or `{`, found `;`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"found":{"symbol":";","text":";"},"expected":["Id","print","while","if","{"],"hints":[]}
+lsp:
+{"range":{"start":{"line":0,"character":9},"end":{"line":0,"character":10}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Id`, `print`, `while`, `if` or `{`, found `;`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":";","text":";"},"expected":["Id","print","while","if","{"],"hints":[]}}
+
+== hint 8: print 1 ==
+error: expected `+` or `;`, found end of input
+ --> input.txt:1:8
+  |
+1 | print 1
+  |        ^ unexpected end of input
+json:
+{"severity":"error","code":"syntax-error","message":"expected `+` or `;`, found end of input","label":"unexpected end of input","source":"input.txt","range":{"start":{"offset":7,"line":1,"column":8},"end":{"offset":7,"line":1,"column":8}},"found":{"symbol":"EOF","text":null},"expected":["+",";"],"hints":[]}
+lsp:
+{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":7}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+` or `;`, found end of input","data":{"file":"input.txt","label":"unexpected end of input","found":{"symbol":"EOF","text":null},"expected":["+",";"],"hints":[]}}
+
+== hint 9: while x d y = 1; ==
+error: expected `do` or `+`, found `d`
+ --> input.txt:1:9
+  |
+1 | while x d y = 1;
+  |         ^ unexpected token
+json:
+{"severity":"error","code":"syntax-error","message":"expected `do` or `+`, found `d`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":8,"line":1,"column":9},"end":{"offset":9,"line":1,"column":10}},"found":{"symbol":"Id","text":"d"},"expected":["do","+"],"hints":[]}
+lsp:
+{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":9}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `do` or `+`, found `d`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Id","text":"d"},"expected":["do","+"],"hints":[]}}
+
+== hint 10: pritn 1; ==
+error: expected `=`, found `1`
+ --> input.txt:1:7
+  |
+1 | pritn 1;
+  |       ^ expected `=` here
+json:
+{"severity":"error","code":"syntax-error","message":"expected `=`, found `1`","label":"expected `=` here","source":"input.txt","range":{"start":{"offset":6,"line":1,"column":7},"end":{"offset":7,"line":1,"column":8}},"found":{"symbol":"Number","text":"1"},"expected":["="],"hints":[]}
+lsp:
+{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `=`, found `1`","data":{"file":"input.txt","label":"expected `=` here","found":{"symbol":"Number","text":"1"},"expected":["="],"hints":[]}}
+
+== hint 11: print if; ==
+error: expected `Id`, `Number` or `(`, found `if`
+ --> input.txt:1:7
+  |
+1 | print if;
+  |       ^^ unexpected token
+json:
+{"severity":"error","code":"syntax-error","message":"expected `Id`, `Number` or `(`, found `if`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":6,"line":1,"column":7},"end":{"offset":8,"line":1,"column":9}},"found":{"symbol":"if","text":"if"},"expected":["Id","Number","("],"hints":[]}
+lsp:
+{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":8}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `Id`, `Number` or `(`, found `if`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"if","text":"if"},"expected":["Id","Number","("],"hints":[]}}
+
+== hint 12: if x then y = 1; while (x dooo ==
+error: expected `+` or `)`, found `dooo`
+ --> input.txt:1:27
+  |
+1 | if x then y = 1; while (x dooo
+  |                           ^^^^ unexpected token
+json:
+{"severity":"error","code":"syntax-error","message":"expected `+` or `)`, found `dooo`","label":"unexpected token","source":"input.txt","range":{"start":{"offset":26,"line":1,"column":27},"end":{"offset":30,"line":1,"column":31}},"found":{"symbol":"Id","text":"dooo"},"expected":["+",")"],"hints":[]}
+lsp:
+{"range":{"start":{"line":0,"character":26},"end":{"line":0,"character":30}},"severity":1,"code":"syntax-error","source":"kessels-gold","message":"expected `+` or `)`, found `dooo`","data":{"file":"input.txt","label":"unexpected token","found":{"symbol":"Id","text":"dooo"},"expected":["+",")"],"hints":[]}}
+
