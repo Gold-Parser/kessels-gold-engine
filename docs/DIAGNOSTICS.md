@@ -130,6 +130,8 @@ The generated interpreter skeletons (`templates/`) accept `--pretty` (= `--diagn
 on stdout, exit status 1. Without a flag they print the original one-line messages of the C template.
 
 ## Hints and "did you mean"
+A short how-to is in [`HINTS.md`](HINTS.md).
+
 When the parser stops at a word that is *almost* a keyword the grammar expects there, the diagnostic carries a hint:
 
 ```
