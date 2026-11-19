@@ -1,6 +1,6 @@
 # Token positions, lexer-only and streaming API
 
-Two additions on top of the Kessels engine, identical in all 11 ports. The parser is unchanged in behaviour: every
+Two additions on top of the Kessels engine, identical in all 12 ports. The parser is unchanged in behaviour: every
 sample case A–M still reproduces `docs/expected_output.txt` byte for byte, and the new cases N, O, P (below) are part
 of that file.
 
@@ -58,6 +58,7 @@ and a parser always agree on what a token is.
 | Go | `NewLexer(tables, text, trace)` | `Next()`, `Each(func)`; `LexStatus` |
 | C++ | `Lexer(grammar, text)` | `next()` → `optional<ScannedToken>`, range-for |
 | Delphi | `TLexer.Create(Tables, Text)` | `Next(out Token)`, `for Token in Lexer` |
+| D | `new Lexer(grammar, text)` | `next()`, `foreach` (`opApply`); `LexStatus` enum |
 
 (C++ and Delphi return a lightweight `ScannedToken` / `TScannedToken` record — symbol, text view and span — instead
 of a heap `Token`; Go's `DfaTokenizer.NextToken` returns a `Token` by value.)

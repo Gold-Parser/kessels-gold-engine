@@ -1,0 +1,10 @@
+name "kessels-gold-engine"
+description "Port of the Kessels engine for GOLD (LALR parser engine), D edition"
+authors "J.C. Kessels (C original)" "D port"
+license "unknown"
+targetType "library"
+sourcePaths "source"
+importPaths "source"
+
+configuration "library" {
+}

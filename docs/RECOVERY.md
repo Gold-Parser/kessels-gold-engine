@@ -62,6 +62,7 @@ that only knows the old single-error result keeps working. Without recovery `err
 | Go | `ParserOptions{SyncTokens: []string{..}, MaxErrors: n}` | `Parse` panics; check first with `CheckSyncTokens` | `Errors Tree Truncated` | `FormatErrors` |
 | C++ | `ParserOptions::sync_tokens` (`std::u16string`), `max_errors` | `std::invalid_argument` (parse) | `errors tree truncated` (`tree` is a non-owning pointer) | `format_errors` |
 | Delphi | `TParseOptions.Make(..).WithSync([';','}'], n)` | `EArgumentException` (Parse) | `Errors Tree Truncated` (owned by the result) | `FormatErrors` |
+| D | `ParserOptions(false, null, [";", "}"], n)` | `ArgumentException` (parse) | `errors tree truncated` | `formatErrors` |
 
 ## Limits (honest ones)
 

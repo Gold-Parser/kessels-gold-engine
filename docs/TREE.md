@@ -40,6 +40,7 @@ All routines are iterative, so very deep trees (a long left-recursive chain) can
 | Go | `tree` package | `Walk Visit Terminals Text SymbolName FindAll FindFirst ChildrenNamed ChildNamed ToSexp Atom` |
 | C++ | `kessels/gold/tree.hpp` | namespace `kessels::gold::tree`, snake_case |
 | Delphi | `Gold.Engine.Tree` | `Walk Visit Terminals Text SymbolName FindAll FindFirstToken ChildrenNamed ChildNamed ToSexp Atom` |
+| D | `gold.engine.tree` | camelCase functions: `walk` (a lazy input range), `visit`, `terminals`, `textOf`, `symbolName`, `findAll`, `findFirst`, `childrenNamed`, `childNamed`, `toSexp`, `atom` |
 
 Ownership: in Rust, Go, C++ and Delphi the results point into the tree and are not owned. In Delphi the lists
 (`TTokenList`) are owned by the caller (free the list, never the tokens). Callbacks are method pointers
@@ -72,6 +73,7 @@ Files (all registered with the same `##ID-RULE-PREFIX 'Ast'`):
 | Go | `Go - Kessels - Engine ast.go.pgt` | `<Name>_ast.go` |
 | C++ | `C++ - Kessels - Engine ast.hpp.pgt` | `<Name>_ast.hpp` |
 | Delphi | `Delphi - Kessels - Engine ast.pas.pgt` | `<Name>Ast.pas` |
+| D | `D - Kessels - Engine ast.d.pgt` | `<Name>_ast.d` |
 
 (The exact file name to save is given in each template's `##NOTES`.)
 
@@ -99,6 +101,7 @@ Each generated module contains:
 * Freeing a deep node tree is iterative in Rust, C++ and Delphi (the garbage-collected languages need nothing).
   Deep-tree behaviour of the AST was not stress-tested in every language; the tree utilities are written
   iteratively throughout.
+* D has no virtual template methods, so `node.accept!R(visitor)` is a final template that calls `AstVisitor!R.visit`, which switches on the rule number; `R` must not be `void`.
 * Pascal is case-insensitive, so the Delphi constants are `RuleIndex` / `HeadIndex` (not `Rule` / `Head`).
 * The templates were verified only with `tools/pgt/pgt_expand.py`, a Python re-implementation of the GOLD
   template language; GOLD Parser Builder itself was never run on them.

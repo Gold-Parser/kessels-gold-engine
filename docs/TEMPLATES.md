@@ -21,6 +21,7 @@ ships with (`reference-c/templates/C - Kessels - Engine grammar.h.pgt` and `... 
 | Go | `<Name>_grammar.go` | `<Name>.go` |
 | C++ | `<Name>_grammar.hpp` | `<Name>.cpp` |
 | Delphi | `<Name>Grammar.pas` | `<Name>.dpr` |
+| D | `<Name>_grammar.d` | `<Name>.d` |
 
 Extra: `javascript/templates/JSON.json.pgt` dumps the compiled grammar as a JSON document (shape of
 `tools/pgt/calc_grammar.json`; layout described in the template's notes) → saved as `<Name>.json`. Language-neutral

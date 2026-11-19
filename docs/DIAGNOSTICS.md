@@ -12,7 +12,7 @@ error: expected `Number`, `-` or `(`, found `+`
 ```
 
 The same failure is also available as **data** — a `Diagnostic` object — that editors and CI can consume, and can be
-rendered as text, JSON or an LSP `Diagnostic`. The output of every renderer is **byte-identical in all 11 languages**
+rendered as text, JSON or an LSP `Diagnostic`. The output of every renderer is **byte-identical in all 12 languages**
 (the tests in `tools/diag/` enforce it).
 
 ## Data step and render step
@@ -89,6 +89,8 @@ Spelling per language: Python/Ruby `snake_case` (`render_json_list`); JavaScript
 Rust `diagnose` returns `Option<Diagnostic>`; C++ `std::optional<Diagnostic>`; Delphi
 `Diagnose(grammar, result, source, out D): Boolean`, `RenderJson`, `RenderLsp`, `RenderText` (`Label` is a keyword, so the
 field is `Caption`, with `HasCaption`/`HasRange`/`HasFound`).
+D `camelCase` free functions (`diagnose` returns `Nullable!Diagnostic`, empty = accepted; `renderJsonList`; `label`, `range` and
+`found` are `Nullable`; strings are UTF-8 `string`, a lone surrogate in the found text becomes U+FFFD).
 
 ## How the information is obtained
 * **Expected tokens**: while one token is fed, `LalrMachine` journals the state of every stack entry it pops below the

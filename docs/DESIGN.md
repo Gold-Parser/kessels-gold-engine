@@ -10,7 +10,7 @@ and print byte-identical sample output (`docs/expected_output.txt`, produced by 
 ## 1. Rules (from the request)
 
 * UTF-16 code units are the unit of text everywhere (a "character" is one UTF-16 code unit, exactly like a 16-bit `wchar_t`).
-* Clean code, SOLID, idiomatic naming/style of the target language (PascalCase in C#/Delphi, snake_case in Rust/Python/Ruby, camelCase in Java/JS/Go-unexported, etc.).
+* Clean code, SOLID, idiomatic naming/style of the target language (PascalCase in C#/Delphi, snake_case in Rust/Python/Ruby, camelCase in Java/JS/D/Go-unexported, etc.).
 * Native types of the language, efficient code (no per-character allocations, no regex, no exceptions for control flow).
 * OOP where the language has it. Plain structs+functions are fine for Go/Rust, with methods.
 * Zero-copy slice readers where the language allows: tokens carry a *view* (slice) into the input text, never a copy.

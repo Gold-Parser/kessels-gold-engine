@@ -93,6 +93,7 @@ Each line below enables recovery with `;` and `}` and reads the results (all of 
 | Go | `parser.Parse(text, gold.ParserOptions{SyncTokens: []string{";", "}"}, MaxErrors: 50})` | `result.Errors`, `result.Tree`, `gold.FormatErrors(grammar, result, text, name)` |
 | C++ | `options.sync_tokens = {u";", u"}"}; options.max_errors = 50; parser.parse(text, options)` | `result.errors`, `result.tree` (a pointer), `format_errors(g, result, *text, name)` |
 | Delphi | `Parser.Parse(Text, TParseOptions.Make(False).WithSync([';', '}'], 50))` | `Result.Errors`, `Result.Tree`, `FormatErrors(G, Result, Text, Name)` |
+| D | `parser.parse(text, ParserOptions(false, null, [";", "}"], 50))` | `result.errors`, `result.tree`, `formatErrors(g, result, text, name)` |
 
 Things that differ between languages:
 
@@ -166,7 +167,7 @@ Rules of thumb:
 1. Expand your grammar template and write a small driver like the snippets above.
 2. Feed it ten or twenty broken files and keep the output as a golden file; that is exactly what the repository does
    for its `Stmts` grammar: `tools/pgt/recover_expected.txt` is the expected output, produced by
-   `python/templates/recover_test.py` and reproduced by the `recover_test.*` of all eleven languages.
+   `python/templates/recover_test.py` and reproduced by the `recover_test.*` of all twelve languages.
 3. Run `./verify.sh` (or `ONLY=<language> ./verify.sh`) to run those tests.
 
 ## 8. Quick troubleshooting

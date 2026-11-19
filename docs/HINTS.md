@@ -73,6 +73,7 @@ token, not a whole file.
 | Go | `g.Diagnose(...).Hints` | `Hint` |
 | C++ | `diagnose(...)->hints` | `Hint` |
 | Delphi | `Diagnose(G, R, 'f', D)` then `D.Hints[I]` | `THint` |
+| D | `diagnose(...).get.hints` | `Hint` struct |
 
 The matcher itself is public if you want to suggest from your own list of candidates: `did_you_mean(grammar,
 found_symbol, found_units, expected_symbols)`, plus `edit_distance(a, b)` and `lexes_as(grammar, symbol, units)`
