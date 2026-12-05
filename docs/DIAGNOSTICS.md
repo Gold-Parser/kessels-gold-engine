@@ -12,7 +12,7 @@ error: expected `Number`, `-` or `(`, found `+`
 ```
 
 The same failure is also available as **data** — a `Diagnostic` object — that editors and CI can consume, and can be
-rendered as text, JSON or an LSP `Diagnostic`. The output of every renderer is **byte-identical in all 15 languages**
+rendered as text, JSON or an LSP `Diagnostic`. The output of every renderer is **byte-identical in all 16 languages**
 (the tests in `tools/diag/` enforce it).
 
 ## Data step and render step
@@ -92,7 +92,7 @@ field is `Caption`, with `HasCaption`/`HasRange`/`HasFound`).
 D `camelCase` free functions (`diagnose` returns `Nullable!Diagnostic`, empty = accepted; `renderJsonList`; `label`, `range` and
 `found` are `Nullable`; strings are UTF-8 `string`, a lone surrogate in the found text becomes U+FFFD).
 Dart: `Diagnostics.diagnose` returns a nullable `Diagnostic`; `Diagnostics.renderJson(d, pretty: true)`. Swift: `Diagnostics.diagnose`
-returns `Diagnostic?`; `renderJson(d, pretty:)`, `renderLsp`, `formatError(s)`. Zig: `diagnostics.diagnose(a, grammar, failure, name)` returns
+returns `Diagnostic?`; `renderJson(d, pretty:)`, `renderLsp`, `formatError(s)`. C: `gold_diagnose(&arena, grammar, &failure, name, &d, &err)` fills a `GoldDiagnostic`; the renderers append to a `GoldBuf` (`gold_render_json(&buf, &d, pretty)`) and every string comes from the arena (UTF-8). Zig: `diagnostics.diagnose(a, grammar, failure, name)` returns
 `?Diagnostic` (`failure` is `result.failure()`); the renderers write to a `*std.Io.Writer` (`renderJson(a, w, d, pretty)`), every
 string is built from the allocator `a` (use an arena) and is UTF-8.
 

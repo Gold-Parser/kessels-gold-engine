@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: ./verify.sh              all languages
-#        ONLY=rust ./verify.sh    one language (python ruby javascript typescript php java rust go cpp csharp delphi d dart swift zig)
+#        ONLY=rust ./verify.sh    one language (python ruby javascript typescript php java rust go cpp csharp delphi d dart swift zig c)
 #        SKIP_TEMPLATES=1 ./verify.sh   samples only
 #
 # Builds and runs every language sample, diffing stdout with docs/expected_output.txt
@@ -9,12 +9,12 @@
 # grammar with tools/pgt/pgt_expand.py, built with the matching engine and diffed against tools/pgt/expected
 # (recorded from the ORIGINAL C templates + C engine) and tools/pgt/ast_expected.txt.
 cd "$(dirname "$0")"; ROOT=$PWD; E=$ROOT/docs/expected_output.txt; T=$(mktemp -d); rc=0
-LANGS="python ruby javascript typescript php java rust go cpp csharp delphi d dart swift zig"
+LANGS="python ruby javascript typescript php java rust go cpp csharp delphi d dart swift zig c"
 fail(){ : >"$T/fail"; }   # a file, not a variable: most checks run in subshells
 have(){ command -v "$1" >/dev/null 2>&1; }
 check(){ local n=$1; shift; if "$@" >"$T/$n.out" 2>"$T/$n.err" && diff -q "$T/$n.out" "$E" >/dev/null; then echo "PASS  $n"; else echo "FAIL  $n"; fail; fi; }
 skip(){ echo "SKIP  $1 (toolchain not found)"; }
-tool_of(){ case $1 in python) echo python3;; javascript) echo node;; typescript) echo tsc;; java) echo javac;; csharp) echo dotnet;; rust) echo cargo;; cpp) echo g++;; delphi) echo fpc;; d) echo ldc2;; swift) echo swiftc;; *) echo "$1";; esac; }
+tool_of(){ case $1 in python) echo python3;; javascript) echo node;; typescript) echo tsc;; java) echo javac;; csharp) echo dotnet;; rust) echo cargo;; cpp) echo g++;; delphi) echo fpc;; d) echo ldc2;; swift) echo swiftc;; c) echo cc;; *) echo "$1";; esac; }
 
 sample_python(){ (cd python && check python env PYTHONPATH=. python3 sample/run_sample.py)
   (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics tests.test_lexer tests.test_tree tests.test_recovery >/dev/null 2>&1 \
@@ -39,6 +39,7 @@ sample_swift(){ mkdir -p "$T/sw"; (cd swift && swiftc -O -parse-as-library -modu
   && swiftc -O -I "$T/sw" -L "$T/sw" -lGoldEngine sample/*.swift -o "$T/swsample" >/dev/null 2>&1 && check swift "$T/swsample"); }
 sample_zig(){ mkdir -p "$T/zc"; (cd zig && zig build-exe --dep gold -Mroot=sample/sample.zig -Mgold=src/gold.zig -O ReleaseSafe --cache-dir "$T/zc" --global-cache-dir "$T/zc" \
   -femit-bin="$T/zigsample" >/dev/null 2>&1 && check zig "$T/zigsample"); }
+sample_c(){ (cd c && cc -std=c11 -O2 -Iinclude -Isample src/*.c sample/sample.c -o "$T/csample" >/dev/null 2>&1 && check c "$T/csample"); }
 sample_delphi(){ (cd delphi && fpc -Mdelphiunicode -Fisrc -Fusrc -Fusample -FE"$T" -FU"$T" sample/GoldSample.dpr >/dev/null 2>&1 && check delphi "$T/GoldSample"); }
 
 templates(){ local l=$1 out st

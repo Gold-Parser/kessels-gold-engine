@@ -1,4 +1,4 @@
-# Kessels GOLD engine – ports to 15 languages
+# Kessels GOLD engine – ports to 16 languages
 
 Faithful ports of Jeroen C. Kessels' GOLD Parser engine (`engine.c`/`engine.h`, v1.8, 2006):
 a table-driven **DFA tokenizer + LALR(1) machine**, with comments, trim-reductions and debug trace.
@@ -20,6 +20,7 @@ a table-driven **DFA tokenizer + LALR(1) machine**, with comments, trim-reductio
 | `dart/` | Dart 3 (tested with 3.14.2; no packages) | `dart compile exe sample/sample.dart` (see README) |
 | `swift/` | Swift 5.9+ (tested with 6.0.3 on Linux; no packages) | see README (`swiftc`) |
 | `zig/` | Zig (tested with 0.17.1; std only, arena-owned results) | see README (`zig build-exe`) |
+| `c/` | C11 (tested with gcc; C library only, arena-owned results; a full port, not the original in `reference-c/`) | `cc -Ic/include -Ic/sample c/src/*.c c/sample/sample.c` (see README) |
 
 Common design (details in `docs/DESIGN.md`): UTF-16 code units everywhere; immutable `Grammar` passed in (no global);
 `Utf16Text` (from string / file, BOM sniffing, zero-copy slices) → `DfaTokenizer` → `LalrMachine` → `Parser` → `ParseResult`;

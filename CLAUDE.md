@@ -1,8 +1,8 @@
-# CLAUDE.md – Kessels GOLD engine (15 language ports)
+# CLAUDE.md – Kessels GOLD engine (16 language ports)
 
 Ports of Jeroen C. Kessels' GOLD Parser engine (C, v1.8, 2006): DFA tokenizer + LALR(1) machine, with comments,
-trim-reductions and trace. Languages: python, ruby, javascript, typescript, php, java, rust, go, cpp, csharp, delphi, d, dart, swift, zig.
-Each lives in its own folder; `reference-c/` holds the original C engine that produced the oracles.
+trim-reductions and trace. Languages: python, ruby, javascript, typescript, php, java, rust, go, cpp, csharp, delphi, d, dart, swift, zig, c.
+Each lives in its own folder; `reference-c/` holds the original C engine that produced the oracles (`c/` is a separate, full C11 port with the same API shape as the other ports).
 
 ## The one rule: all ports behave identically
 Every language must produce byte-identical output for the shared oracles. Never change behaviour in one port only;
@@ -15,7 +15,7 @@ line/column, in every port (D uses `wstring`, Dart and Swift UTF-16 views, Zig `
 ONLY=zig ./verify.sh          # one language
 SKIP_TEMPLATES=1 ./verify.sh # samples only
 ```
-Expected: 0 FAIL (31 PASS in the last run, where `dotnet` was missing so csharp was SKIPped; expect 33 with it). Languages without a toolchain are SKIPped, not failed. `verify.sh` diffs each
+Expected: 0 FAIL (33 PASS in the last run, where `dotnet` was missing so csharp was SKIPped; expect 35 with it). Languages without a toolchain are SKIPped, not failed. `verify.sh` diffs each
 sample against `docs/expected_output.txt` and runs `<lang>/templates/run_test.sh` (must print `PASS <lang> templates`).
 
 ## Oracles (do not edit to make a port pass)
@@ -69,11 +69,17 @@ container is reset (put them on `PATH` before `./verify.sh`; a language whose to
   must be `pub` (`@hasDecl` cannot see private declarations across files). Generated file names: `<Name>_grammar.zig`,
   `<Name>.zig`, `<Name>_ast.zig` (Dart: `_grammar.dart` etc.; Swift: `<Name>Grammar.swift`, `main.swift`, `<Name>Ast.swift`).
 
+## Notes on the C port
+- `c/include/gold.h` is the only public header; `GoldParseResult` owns an arena (`gold_parse_result_free`), diagnostics and
+  tree helpers use an arena or `GoldBuf` you pass. Generated files: `<Name>_grammar.h` (include in one translation unit only;
+  static names collide otherwise), `<Name>.c`, `<Name>_ast.h`. Only gcc (`-std=c11 -Wall -Wextra -Wpedantic -Werror`) was tried.
+  Do not confuse `c/` with `reference-c/` (its template dir holds the original C templates that recorded the oracles).
+
 ## Known limits (be honest about these in summaries)
 GOLD Parser Builder never run (templates verified only via `pgt_expand.py`); Docker images/compose never run; Windows
 never run; D: only LDC 1.36 tested, `dub.sdl` never run; Delphi only compile-tested with Free Pascal; Dart 3.14.2, Swift 6.0.3
 (Linux, language mode 5) and Zig 0.17.1 are the only versions tried, there is no `Package.swift` or `build.zig`, and the Dart/Swift/Zig
-Dockerfiles are untested. Zig is the slowest compiled port in `docs/PERFORMANCE.md` (not tuned).
+Dockerfiles (and `docker/c.Dockerfile`) are untested. The C port was built with gcc only; Zig is the slowest compiled port in `docs/PERFORMANCE.md` (not tuned).
 
 ## Other things in the repo
 `cpp/sample/simple/` – Simple language interpreter, debugger, `--recover`, and x86-64 generator (`--generate`, gcc

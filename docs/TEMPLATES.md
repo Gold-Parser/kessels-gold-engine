@@ -25,6 +25,7 @@ ships with (`reference-c/templates/C - Kessels - Engine grammar.h.pgt` and `... 
 | Dart | `<Name>_grammar.dart` | `<Name>.dart` |
 | Swift | `<Name>Grammar.swift` | `main.swift` |
 | Zig | `<Name>_grammar.zig` | `<Name>.zig` |
+| C | `<Name>_grammar.h` | `<Name>.c` |
 
 Extra: `javascript/templates/JSON.json.pgt` dumps the compiled grammar as a JSON document (shape of
 `tools/pgt/calc_grammar.json`; layout described in the template's notes) → saved as `<Name>.json`. Language-neutral

@@ -44,6 +44,7 @@ All routines are iterative, so very deep trees (a long left-recursive chain) can
 | Dart | `Tree` (static class) | `walk` (lazy `Iterable`), `visit`, `terminals`, `text`, `symbolName`, `findAll`, `findFirst`, `childrenNamed`, `childNamed`, `toSexp`, `atom` |
 | Swift | `Tree` (caseless enum) | the same names; `walk` returns an `AnySequence<Token>`, `visit(root, enter:, leave:)` |
 | Zig | `gold.tree` | `walk` (a `Walker`: `while (try w.next()) \|t\|`), `visit` (visitor struct with optional `pub fn enter` / `leave`), `terminals`, `text`, `symbolName`, `findAll`, `findFirst`, `childrenNamed`, `childNamed`, `toSexp`, `atom`; results are allocated from the `gpa` you pass |
+| C | `gold.h` (`gold_tree_*`, `gold_walker_*`) | `GoldWalker` (`gold_walker_next` until `NULL`), `gold_tree_visit` (`enter` returns false to skip, optional `leave`, a context pointer), `gold_tree_terminals`, `gold_tree_text`, `gold_tree_symbol_name`, `gold_tree_find_all`, `gold_tree_find_first`, `gold_tree_children_named`, `gold_tree_child_named`, `gold_tree_to_sexp`, `gold_tree_atom`; lists are `GoldTokenList` (free them), strings go into a `GoldBuf` |
 
 Ownership: in Rust, Go, C++ and Delphi the results point into the tree and are not owned. In Delphi the lists
 (`TTokenList`) are owned by the caller (free the list, never the tokens). Callbacks are method pointers
@@ -80,6 +81,7 @@ Files (all registered with the same `##ID-RULE-PREFIX 'Ast'`):
 | Dart | `Dart - Kessels - Engine ast.dart.pgt` | `<Name>_ast.dart` |
 | Swift | `Swift - Kessels - Engine ast.swift.pgt` | `<Name>Ast.swift` |
 | Zig | `Zig - Kessels - Engine ast.zig.pgt` | `<Name>_ast.zig` |
+| C | `C11 - Kessels - Engine ast.h.pgt` | `<Name>_ast.h` |
 
 (The exact file name to save is given in each template's `##NOTES`.)
 

@@ -28,6 +28,7 @@ before/after within a row, not across rows.
 | Dart (`dart compile exe`) | n/a -> 55 MB/s | n/a -> 5 MB/s |
 | Swift (-O) | n/a -> 16 MB/s | n/a -> 5 MB/s |
 | Zig (ReleaseFast) | n/a -> 16 MB/s | n/a -> 4 MB/s |
+| C (gcc -O2) | n/a -> 66 MB/s | n/a -> 32 MB/s |
 | PHP | 1.17 -> 1.99 MB/s | 0.45 -> 0.61 MB/s |
 | Python | 1.13 -> 1.77 MB/s | 0.38 -> 0.48 MB/s |
 | Ruby | 1.19 -> 2.15 MB/s | 0.27 -> 0.40 MB/s |

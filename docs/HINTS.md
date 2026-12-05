@@ -77,6 +77,7 @@ token, not a whole file.
 | Dart | `Diagnostics.diagnose(g, r, name)!.hints` | `Hint` class |
 | Swift | `Diagnostics.diagnose(g, r, name)?.hints` | `Hint` struct |
 | Zig | `diagnostics.diagnose(a, g, failure, name)` → `.?.hints` | `Hint` struct (strings from the allocator `a`) |
+| C | `gold_diagnose(&arena, g, &failure, name, &d, &err)` → `d.hints`, `d.hint_count` | `GoldHint` struct (strings from the arena) |
 
 The matcher itself is public if you want to suggest from your own list of candidates: `did_you_mean(grammar,
 found_symbol, found_units, expected_symbols)`, plus `edit_distance(a, b)` and `lexes_as(grammar, symbol, units)`

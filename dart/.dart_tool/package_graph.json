@@ -1,0 +1,14 @@
+{
+  "roots": [
+    "kessels_gold_engine"
+  ],
+  "packages": [
+    {
+      "name": "kessels_gold_engine",
+      "version": "1.0.0",
+      "dependencies": [],
+      "devDependencies": []
+    }
+  ],
+  "configVersion": 1
+}

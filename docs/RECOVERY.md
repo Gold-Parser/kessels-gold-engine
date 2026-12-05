@@ -66,6 +66,7 @@ that only knows the old single-error result keeps working. Without recovery `err
 | Dart | `ParserOptions(syncTokens: [';', '}'], maxErrors: n)` | `ArgumentError` (parse) | `errors tree truncated` | `Diagnostics.formatErrors` |
 | Swift | `ParserOptions(syncTokens: [";", "}"], maxErrors: n)` | `ParserArgumentError` (parse throws) | `errors tree truncated` | `Diagnostics.formatErrors` |
 | Zig | `.{ .sync_tokens = &.{ ";", "}" }, .max_errors = n }` | `error.UnknownSyncToken` (parse returns it) | `errors tree truncated` (owned by the result arena) | `diagnostics.formatErrors` |
+| C | `options.sync_tokens = sync; options.sync_token_count = n; options.max_errors = n;` | `GOLD_ERROR_UNKNOWN_SYNC_TOKEN` (parse returns it) | `errors error_count tree truncated` (owned by the result arena) | `gold_format_errors` |
 
 ## Limits (honest ones)
 

@@ -97,6 +97,7 @@ Each line below enables recovery with `;` and `}` and reads the results (all of 
 | Dart | `parser.parse(text, ParserOptions(syncTokens: [';', '}'], maxErrors: 50))` | `result.errors`, `result.tree`, `Diagnostics.formatErrors(g, result, text, name)` |
 | Swift | `try parser.parse(text, options: ParserOptions(syncTokens: [";", "}"], maxErrors: 50))` | `result.errors`, `result.tree`, `Diagnostics.formatErrors(g, result, text, name)` |
 | Zig | `try parser.parse(text, .{ .sync_tokens = &.{ ";", "}" }, .max_errors = 50 })` | `result.errors`, `result.tree`, `diagnostics.formatErrors(a, g, &result, text, name)`; free with `result.deinit()` |
+| C | `options.sync_tokens = sync; options.sync_token_count = 2; options.max_errors = 50; gold_parser_parse_utf8(&p, src, len, &options, &result)` | `result.errors`, `result.tree`, `gold_format_errors(&buf, &arena, g, &result, units, length, name)`; free with `gold_parse_result_free(&result)` |
 
 Things that differ between languages:
 
@@ -170,7 +171,7 @@ Rules of thumb:
 1. Expand your grammar template and write a small driver like the snippets above.
 2. Feed it ten or twenty broken files and keep the output as a golden file; that is exactly what the repository does
    for its `Stmts` grammar: `tools/pgt/recover_expected.txt` is the expected output, produced by
-   `python/templates/recover_test.py` and reproduced by the `recover_test.*` of all fifteen languages.
+   `python/templates/recover_test.py` and reproduced by the `recover_test.*` of all sixteen languages.
 3. Run `./verify.sh` (or `ONLY=<language> ./verify.sh`) to run those tests.
 
 ## 8. Quick troubleshooting

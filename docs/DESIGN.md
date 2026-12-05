@@ -10,7 +10,7 @@ and print byte-identical sample output (`docs/expected_output.txt`, produced by 
 ## 1. Rules (from the request)
 
 * UTF-16 code units are the unit of text everywhere (a "character" is one UTF-16 code unit, exactly like a 16-bit `wchar_t`).
-* Clean code, SOLID, idiomatic naming/style of the target language (PascalCase in C#/Delphi, snake_case in Rust/Python/Ruby, camelCase in Java/JS/D/Dart/Swift/Go-unexported, snake_case fields and camelCase functions in Zig, etc.).
+* Clean code, SOLID, idiomatic naming/style of the target language (PascalCase in C#/Delphi, snake_case in Rust/Python/Ruby, camelCase in Java/JS/D/Dart/Swift/Go-unexported, snake_case fields and camelCase functions in Zig, `gold_` / `Gold` prefixes in C, etc.).
 * Native types of the language, efficient code (no per-character allocations, no regex, no exceptions for control flow).
 * OOP where the language has it. Plain structs+functions are fine for Go/Rust, with methods.
 * Zero-copy slice readers where the language allows: tokens carry a *view* (slice) into the input text, never a copy.
@@ -243,3 +243,11 @@ M "lone CR and CRLF line breaks" "1\r+\r\n2"                            on
 ```
 The sample must exit 0 and print nothing else. Verification: `diff <(sample) docs/expected_output.txt`.
 (Use `\n` line endings in the output even on Windows – write bytes/`print` accordingly.)
+
+## C11 port (`c/`)
+A full port in plain C11 (not the original engine of `reference-c/`). Deviations from the object-oriented ports, none visible
+in the shared oracles: every result is arena-owned (`GoldParseResult` frees its tokens, errors and input copy in one call);
+errors are `GoldError` return codes; callbacks are function pointers with a `void *context` (trace, tree visitor, predicates);
+the typed-AST visitor is a table of function pointers indexed by kind (`AstVisitor.visit[]`), and returns `int64_t`; the generated
+grammar header holds static arrays with a dummy last element where a table can be empty (C forbids empty initializers), and two
+generated grammar headers cannot share a translation unit. See `c/README.md`.

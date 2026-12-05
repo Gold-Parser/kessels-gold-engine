@@ -1,6 +1,6 @@
 # Token positions, lexer-only and streaming API
 
-Two additions on top of the Kessels engine, identical in all 15 ports. The parser is unchanged in behaviour: every
+Two additions on top of the Kessels engine, identical in all 16 ports. The parser is unchanged in behaviour: every
 sample case A–M still reproduces `docs/expected_output.txt` byte for byte, and the new cases N, O, P (below) are part
 of that file.
 
@@ -62,6 +62,7 @@ and a parser always agree on what a token is.
 | Dart | `Lexer(grammar, text)` | `next()`, `for (final t in lexer.tokens)` (a `sync*` iterable); `LexStatus` enum |
 | Swift | `Lexer(grammar, text)` | `next()`, `for t in lexer.tokens` (a `Sequence`); `LexStatus` enum |
 | Zig | `Lexer.init(arena, &tables, units, null)` | `try next()` → `?*Token` (null = need more), `tokens()` iterator; `LexStatus` enum; the allocator should be an arena |
+| C | `gold_lexer_init(&lexer, &tables, units, length, NULL)` | `gold_lexer_next` → `GoldToken *`, then check `lexer.status` (`GOLD_LEX_NEED_MORE` = need more); `GoldLexStatus` enum; `gold_lexer_free` |
 
 (C++ and Delphi return a lightweight `ScannedToken` / `TScannedToken` record — symbol, text view and span — instead
 of a heap `Token`; Go's `DfaTokenizer.NextToken` returns a `Token` by value.)
