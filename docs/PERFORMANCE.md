@@ -25,6 +25,9 @@ before/after within a row, not across rows.
 | JavaScript | 10 -> 27 MB/s | 2 -> 4 MB/s |
 | Delphi (fpc -O3) | 20 -> 56 MB/s | 2.4 -> 3.5 MB/s |
 | D (LDC -O3 -release) | n/a -> 49 MB/s | n/a -> 10 MB/s |
+| Dart (`dart compile exe`) | n/a -> 55 MB/s | n/a -> 5 MB/s |
+| Swift (-O) | n/a -> 16 MB/s | n/a -> 5 MB/s |
+| Zig (ReleaseFast) | n/a -> 16 MB/s | n/a -> 4 MB/s |
 | PHP | 1.17 -> 1.99 MB/s | 0.45 -> 0.61 MB/s |
 | Python | 1.13 -> 1.77 MB/s | 0.38 -> 0.48 MB/s |
 | Ruby | 1.19 -> 2.15 MB/s | 0.27 -> 0.40 MB/s |

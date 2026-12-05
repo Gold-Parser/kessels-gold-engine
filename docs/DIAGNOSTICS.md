@@ -12,7 +12,7 @@ error: expected `Number`, `-` or `(`, found `+`
 ```
 
 The same failure is also available as **data** — a `Diagnostic` object — that editors and CI can consume, and can be
-rendered as text, JSON or an LSP `Diagnostic`. The output of every renderer is **byte-identical in all 12 languages**
+rendered as text, JSON or an LSP `Diagnostic`. The output of every renderer is **byte-identical in all 15 languages**
 (the tests in `tools/diag/` enforce it).
 
 ## Data step and render step
@@ -91,6 +91,10 @@ Rust `diagnose` returns `Option<Diagnostic>`; C++ `std::optional<Diagnostic>`; D
 field is `Caption`, with `HasCaption`/`HasRange`/`HasFound`).
 D `camelCase` free functions (`diagnose` returns `Nullable!Diagnostic`, empty = accepted; `renderJsonList`; `label`, `range` and
 `found` are `Nullable`; strings are UTF-8 `string`, a lone surrogate in the found text becomes U+FFFD).
+Dart: `Diagnostics.diagnose` returns a nullable `Diagnostic`; `Diagnostics.renderJson(d, pretty: true)`. Swift: `Diagnostics.diagnose`
+returns `Diagnostic?`; `renderJson(d, pretty:)`, `renderLsp`, `formatError(s)`. Zig: `diagnostics.diagnose(a, grammar, failure, name)` returns
+`?Diagnostic` (`failure` is `result.failure()`); the renderers write to a `*std.Io.Writer` (`renderJson(a, w, d, pretty)`), every
+string is built from the allocator `a` (use an arena) and is UTF-8.
 
 ## How the information is obtained
 * **Expected tokens**: while one token is fed, `LalrMachine` journals the state of every stack entry it pops below the

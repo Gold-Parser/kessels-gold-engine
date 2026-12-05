@@ -63,6 +63,9 @@ that only knows the old single-error result keeps working. Without recovery `err
 | C++ | `ParserOptions::sync_tokens` (`std::u16string`), `max_errors` | `std::invalid_argument` (parse) | `errors tree truncated` (`tree` is a non-owning pointer) | `format_errors` |
 | Delphi | `TParseOptions.Make(..).WithSync([';','}'], n)` | `EArgumentException` (Parse) | `Errors Tree Truncated` (owned by the result) | `FormatErrors` |
 | D | `ParserOptions(false, null, [";", "}"], n)` | `ArgumentException` (parse) | `errors tree truncated` | `formatErrors` |
+| Dart | `ParserOptions(syncTokens: [';', '}'], maxErrors: n)` | `ArgumentError` (parse) | `errors tree truncated` | `Diagnostics.formatErrors` |
+| Swift | `ParserOptions(syncTokens: [";", "}"], maxErrors: n)` | `ParserArgumentError` (parse throws) | `errors tree truncated` | `Diagnostics.formatErrors` |
+| Zig | `.{ .sync_tokens = &.{ ";", "}" }, .max_errors = n }` | `error.UnknownSyncToken` (parse returns it) | `errors tree truncated` (owned by the result arena) | `diagnostics.formatErrors` |
 
 ## Limits (honest ones)
 

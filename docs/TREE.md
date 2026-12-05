@@ -41,6 +41,9 @@ All routines are iterative, so very deep trees (a long left-recursive chain) can
 | C++ | `kessels/gold/tree.hpp` | namespace `kessels::gold::tree`, snake_case |
 | Delphi | `Gold.Engine.Tree` | `Walk Visit Terminals Text SymbolName FindAll FindFirstToken ChildrenNamed ChildNamed ToSexp Atom` |
 | D | `gold.engine.tree` | camelCase functions: `walk` (a lazy input range), `visit`, `terminals`, `textOf`, `symbolName`, `findAll`, `findFirst`, `childrenNamed`, `childNamed`, `toSexp`, `atom` |
+| Dart | `Tree` (static class) | `walk` (lazy `Iterable`), `visit`, `terminals`, `text`, `symbolName`, `findAll`, `findFirst`, `childrenNamed`, `childNamed`, `toSexp`, `atom` |
+| Swift | `Tree` (caseless enum) | the same names; `walk` returns an `AnySequence<Token>`, `visit(root, enter:, leave:)` |
+| Zig | `gold.tree` | `walk` (a `Walker`: `while (try w.next()) \|t\|`), `visit` (visitor struct with optional `pub fn enter` / `leave`), `terminals`, `text`, `symbolName`, `findAll`, `findFirst`, `childrenNamed`, `childNamed`, `toSexp`, `atom`; results are allocated from the `gpa` you pass |
 
 Ownership: in Rust, Go, C++ and Delphi the results point into the tree and are not owned. In Delphi the lists
 (`TTokenList`) are owned by the caller (free the list, never the tokens). Callbacks are method pointers
@@ -74,6 +77,9 @@ Files (all registered with the same `##ID-RULE-PREFIX 'Ast'`):
 | C++ | `C++ - Kessels - Engine ast.hpp.pgt` | `<Name>_ast.hpp` |
 | Delphi | `Delphi - Kessels - Engine ast.pas.pgt` | `<Name>Ast.pas` |
 | D | `D - Kessels - Engine ast.d.pgt` | `<Name>_ast.d` |
+| Dart | `Dart - Kessels - Engine ast.dart.pgt` | `<Name>_ast.dart` |
+| Swift | `Swift - Kessels - Engine ast.swift.pgt` | `<Name>Ast.swift` |
+| Zig | `Zig - Kessels - Engine ast.zig.pgt` | `<Name>_ast.zig` |
 
 (The exact file name to save is given in each template's `##NOTES`.)
 
@@ -102,6 +108,10 @@ Each generated module contains:
   Deep-tree behaviour of the AST was not stress-tested in every language; the tree utilities are written
   iteratively throughout.
 * D has no virtual template methods, so `node.accept!R(visitor)` is a final template that calls `AstVisitor!R.visit`, which switches on the rule number; `R` must not be `void`.
+* Dart and Swift get one class per rule with a visitor class (`AstVisitor<R>`; Dart's `visitDefault` returns `null as R`, so use a
+  nullable `R`; Swift's initializer takes the `defaultResult`). Zig has no classes: the rules are the tags of an enum `Kind`,
+  `Node` is one struct, and `accept(R, node, &visitor)` dispatches by `@hasDecl` to `visit_<Kind>` (which must be `pub`); the
+  `Ast` owns its nodes in an arena. Zig's `visitChildren` returns the zero value of `R`.
 * Pascal is case-insensitive, so the Delphi constants are `RuleIndex` / `HeadIndex` (not `Rule` / `Head`).
 * The templates were verified only with `tools/pgt/pgt_expand.py`, a Python re-implementation of the GOLD
   template language; GOLD Parser Builder itself was never run on them.

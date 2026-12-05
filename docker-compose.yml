@@ -3,7 +3,7 @@
 #   docker compose up --build --abort-on-container-failure   all languages in parallel (output interleaved)
 #   docker compose run --rm --build go bash       shell in an image
 #   SKIP_TEMPLATES=1 docker compose run --rm java  samples only
-# Services: python ruby javascript typescript php java rust go cpp csharp delphi d
+# Services: python ruby javascript typescript php java rust go cpp csharp delphi d dart swift zig
 # The first TypeScript run needs network (npm install of @types/node); the Go and C# runs may too.
 x-test: &test
   working_dir: /work
@@ -72,3 +72,18 @@ services:
     build: {context: ., dockerfile: docker/d.Dockerfile}
     image: kessels-gold-d-test
     environment: {ONLY: d, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  dart:
+    <<: *test
+    build: {context: ., dockerfile: docker/dart.Dockerfile}
+    image: kessels-gold-dart-test
+    environment: {ONLY: dart, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  swift:
+    <<: *test
+    build: {context: ., dockerfile: docker/swift.Dockerfile}
+    image: kessels-gold-swift-test
+    environment: {ONLY: swift, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}
+  zig:
+    <<: *test
+    build: {context: ., dockerfile: docker/zig.Dockerfile}
+    image: kessels-gold-zig-test
+    environment: {ONLY: zig, SKIP_TEMPLATES: "${SKIP_TEMPLATES:-0}"}

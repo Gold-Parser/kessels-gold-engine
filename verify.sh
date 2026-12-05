@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: ./verify.sh              all languages
-#        ONLY=rust ./verify.sh    one language (python ruby javascript typescript php java rust go cpp csharp delphi d)
+#        ONLY=rust ./verify.sh    one language (python ruby javascript typescript php java rust go cpp csharp delphi d dart swift zig)
 #        SKIP_TEMPLATES=1 ./verify.sh   samples only
 #
 # Builds and runs every language sample, diffing stdout with docs/expected_output.txt
@@ -9,12 +9,12 @@
 # grammar with tools/pgt/pgt_expand.py, built with the matching engine and diffed against tools/pgt/expected
 # (recorded from the ORIGINAL C templates + C engine) and tools/pgt/ast_expected.txt.
 cd "$(dirname "$0")"; ROOT=$PWD; E=$ROOT/docs/expected_output.txt; T=$(mktemp -d); rc=0
-LANGS="python ruby javascript typescript php java rust go cpp csharp delphi d"
+LANGS="python ruby javascript typescript php java rust go cpp csharp delphi d dart swift zig"
 fail(){ : >"$T/fail"; }   # a file, not a variable: most checks run in subshells
 have(){ command -v "$1" >/dev/null 2>&1; }
 check(){ local n=$1; shift; if "$@" >"$T/$n.out" 2>"$T/$n.err" && diff -q "$T/$n.out" "$E" >/dev/null; then echo "PASS  $n"; else echo "FAIL  $n"; fail; fi; }
 skip(){ echo "SKIP  $1 (toolchain not found)"; }
-tool_of(){ case $1 in python) echo python3;; javascript) echo node;; typescript) echo tsc;; java) echo javac;; csharp) echo dotnet;; rust) echo cargo;; cpp) echo g++;; delphi) echo fpc;; d) echo ldc2;; *) echo "$1";; esac; }
+tool_of(){ case $1 in python) echo python3;; javascript) echo node;; typescript) echo tsc;; java) echo javac;; csharp) echo dotnet;; rust) echo cargo;; cpp) echo g++;; delphi) echo fpc;; d) echo ldc2;; swift) echo swiftc;; *) echo "$1";; esac; }
 
 sample_python(){ (cd python && check python env PYTHONPATH=. python3 sample/run_sample.py)
   (cd python && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_diagnostics tests.test_lexer tests.test_tree tests.test_recovery >/dev/null 2>&1 \
@@ -33,6 +33,12 @@ sample_cpp(){ g++ -std=c++20 -O2 -Icpp/include cpp/src/*.cpp cpp/sample/main.cpp
   && if cpp/sample/simple/run_tests.sh >"$T/simple.log" 2>&1; then echo "PASS  cpp-simple (interpreter)"; else cat "$T/simple.log"; echo "FAIL  cpp-simple (interpreter)"; fail; fi; }
 sample_csharp(){ mkdir -p "$T/empty"; (cd csharp && dotnet build Sample -o "$T/cs" -v q -p:RestoreSources="$T/empty" >/dev/null 2>&1 && check csharp dotnet "$T/cs/Sample.dll"; rm -rf */obj); }
 sample_d(){ (cd d && ldc2 -O -Isource -Isample source/gold/engine/*.d sample/*.d -of="$T/dsample" -od="$T" >/dev/null 2>&1 && check d "$T/dsample"); }
+sample_dart(){ (cd dart && dart compile exe sample/sample.dart -o "$T/dartsample" >/dev/null 2>&1 && check dart "$T/dartsample"); }
+sample_swift(){ mkdir -p "$T/sw"; (cd swift && swiftc -O -parse-as-library -module-name GoldEngine -emit-module -emit-module-path "$T/sw/GoldEngine.swiftmodule" \
+  -emit-library -static -wmo Sources/GoldEngine/*.swift -o "$T/sw/libGoldEngine.a" >/dev/null 2>&1 \
+  && swiftc -O -I "$T/sw" -L "$T/sw" -lGoldEngine sample/*.swift -o "$T/swsample" >/dev/null 2>&1 && check swift "$T/swsample"); }
+sample_zig(){ mkdir -p "$T/zc"; (cd zig && zig build-exe --dep gold -Mroot=sample/sample.zig -Mgold=src/gold.zig -O ReleaseSafe --cache-dir "$T/zc" --global-cache-dir "$T/zc" \
+  -femit-bin="$T/zigsample" >/dev/null 2>&1 && check zig "$T/zigsample"); }
 sample_delphi(){ (cd delphi && fpc -Mdelphiunicode -Fisrc -Fusrc -Fusample -FE"$T" -FU"$T" sample/GoldSample.dpr >/dev/null 2>&1 && check delphi "$T/GoldSample"); }
 
 templates(){ local l=$1 out st

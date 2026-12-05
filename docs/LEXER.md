@@ -1,6 +1,6 @@
 # Token positions, lexer-only and streaming API
 
-Two additions on top of the Kessels engine, identical in all 12 ports. The parser is unchanged in behaviour: every
+Two additions on top of the Kessels engine, identical in all 15 ports. The parser is unchanged in behaviour: every
 sample case A–M still reproduces `docs/expected_output.txt` byte for byte, and the new cases N, O, P (below) are part
 of that file.
 
@@ -59,6 +59,9 @@ and a parser always agree on what a token is.
 | C++ | `Lexer(grammar, text)` | `next()` → `optional<ScannedToken>`, range-for |
 | Delphi | `TLexer.Create(Tables, Text)` | `Next(out Token)`, `for Token in Lexer` |
 | D | `new Lexer(grammar, text)` | `next()`, `foreach` (`opApply`); `LexStatus` enum |
+| Dart | `Lexer(grammar, text)` | `next()`, `for (final t in lexer.tokens)` (a `sync*` iterable); `LexStatus` enum |
+| Swift | `Lexer(grammar, text)` | `next()`, `for t in lexer.tokens` (a `Sequence`); `LexStatus` enum |
+| Zig | `Lexer.init(arena, &tables, units, null)` | `try next()` → `?*Token` (null = need more), `tokens()` iterator; `LexStatus` enum; the allocator should be an arena |
 
 (C++ and Delphi return a lightweight `ScannedToken` / `TScannedToken` record — symbol, text view and span — instead
 of a heap `Token`; Go's `DfaTokenizer.NextToken` returns a `Token` by value.)
@@ -66,7 +69,7 @@ of a heap `Token`; Go's `DfaTokenizer.NextToken` returns a `Token` by value.)
 ## 3. Streaming (chunked input)
 
 A streaming lexer gets its input in pieces: `Lexer.streaming(...)` (Rust `StreamLexer`, Go `NewStreamLexer`, Delphi
-`TLexer.CreateStreaming`), then `feed(chunk)` any number of times, then `finish()`.
+`TLexer.CreateStreaming`, Zig `Lexer.initStreaming`), then `feed(chunk)` any number of times, then `finish()`.
 
 ```
 lexer = Lexer.streaming(tables)
@@ -89,7 +92,7 @@ buffer waits. The same rule makes the CR lookahead consistent (a CR at the end o
 and line comments are skipped progressively: the skipper consumes what it has and reports "need more" until it sees
 the line break (or, after a CR at the buffer end, one more unit). The tokenizer works on code units, so a surrogate pair split between two chunks behaves exactly like the unsplit pair.
 Entry points that take a native string can only express such a split where the language's strings are UTF-16 (Java, C#,
-JavaScript/TypeScript, Delphi); Rust (`feed_units`), Go (`FeedUnits`), C++ (`u16string_view`) and the `Utf16Text`
+JavaScript/TypeScript, Delphi, Swift, Dart); Rust (`feed_units`), Go (`FeedUnits`), Swift (`feed(units:)`), Zig (`feedUnits`), C++ (`u16string_view`) and the `Utf16Text`
 overloads of Python, Ruby and PHP take code units directly. (The sample grammar has no astral characters, so this is
 by construction rather than by a test.)
 

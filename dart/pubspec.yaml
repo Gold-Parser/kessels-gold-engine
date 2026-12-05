@@ -1,0 +1,7 @@
+name: kessels_gold_engine
+description: Port of the Kessels engine for GOLD (LALR parser engine), Dart edition.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
